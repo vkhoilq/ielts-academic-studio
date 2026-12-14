@@ -1,0 +1,14 @@
+# Example Caddy configuration for protecting the single-user app on the internet.
+# 1. Generate a password hash:
+#    caddy hash-password
+# 2. Replace the domain, username, and hash below.
+# 3. Run Next.js bound to localhost only:
+#    npm run build && npm run start -- -H 127.0.0.1 -p 3000
+
+ielts.example.com {
+    basic_auth {
+        khoi $2a$14$REPLACE_WITH_CADDY_HASH_PASSWORD_OUTPUT
+    }
+
+    reverse_proxy 127.0.0.1:3000
+}

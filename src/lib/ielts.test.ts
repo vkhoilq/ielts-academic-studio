@@ -1,0 +1,418 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { resolveAnnotations } from "./annotations.ts";
+import {
+  createSpeakingSession,
+  createSubmissionWithEvaluation,
+  createTopic,
+  deleteSpeakingSessionById,
+  deleteSubmissionById,
+  getSpeakingSessionDetailById,
+  getSubmissionDetailById,
+  listSpeakingSessions,
+  listSubmissions,
+  saveSpeakingEvaluation,
+  saveSpeakingTurn,
+} from "./db.ts";
+import {
+  analyzeSpokenMetrics,
+  calculateOverallBand,
+  countWords,
+  snapHalfBand,
+} from "./ielts.ts";
+import { encodePcmToWav } from "./wav.ts";
+import {
+  buildDeepgramUrl,
+  extractMessageContentFromChatBody,
+  getLlmConfigSummary,
+  resolveSpeechProvider,
+} from "./llm.ts";
+
+test("IELTS band rounding follows official .25 and .75 rules", () => {
+  assert.equal(snapHalfBand(6.24), 6.0);
+  assert.equal(snapHalfBand(6.25), 6.5);
+  assert.equal(snapHalfBand(6.74), 6.5);
+  assert.equal(snapHalfBand(6.75), 7.0);
+  assert.equal(snapHalfBand(11), 9.0);
+  assert.equal(snapHalfBand(-1), 0.0);
+
+  // Average = 6.25 -> rounds up to 6.5
+  assert.equal(calculateOverallBand([6.0, 6.5, 6.5, 6.0]), 6.5);
+  // Average = 6.75 -> rounds up to 7.0
+  assert.equal(calculateOverallBand([6.5, 7.0, 7.0, 6.5]), 7.0);
+  // Average = 6.125 -> rounds down to 6.0
+  assert.equal(calculateOverallBand([6.0, 6.0, 6.5, 6.0]), 6.0);
+  // Average = 6.625 -> rounds down to 6.5
+  assert.equal(calculateOverallBand([6.5, 6.5, 7.0, 6.5]), 6.5);
+});
+
+test("countWords and analyzeSpokenMetrics compute WPM and fillers accurately", () => {
+  assert.equal(countWords(""), 0);
+  assert.equal(countWords("   \n\t "), 0);
+  assert.equal(countWords("One two   three\nfour."), 4);
+
+  const transcript =
+    "Um, I actually enjoy reading in the evening, you know, because it helps me unwind after work.";
+  // 17 words in 10 seconds = 102 WPM; fillers: "Um", "actually", "you know" -> 3
+  const metrics = analyzeSpokenMetrics(transcript, 10);
+  assert.equal(metrics.wordCount, 17);
+  assert.equal(metrics.wpm, 102);
+  assert.equal(metrics.fillerCount, 3);
+  assert.equal(metrics.fillerBreakdown["um"], 1);
+  assert.equal(metrics.fillerBreakdown["actually"], 1);
+  assert.equal(metrics.fillerBreakdown["you know"], 1);
+});
+
+test("resolveAnnotations matches exact, whitespace-normalized, and smart-quote text", () => {
+  const essay =
+    "Many people believe that\n  technology improves   education. However, students’ focus may decline.";
+
+  const result = resolveAnnotations(essay, [
+    {
+      quote: "technology improves education.",
+      category: "strength",
+      issue: "Clear clause.",
+      suggestion: "Keep this direct phrasing.",
+      ruleOrTip: "Concise subject-verb-object structure.",
+    },
+    {
+      quote: "students' focus may decline.",
+      category: "vocabulary",
+      issue: "Good academic register.",
+      suggestion: "Could also say 'students' attention spans'.",
+      ruleOrTip: "Use precise noun phrases.",
+    },
+    {
+      quote: "completely missing quote",
+      category: "grammar",
+      issue: "Fallback check.",
+      suggestion: "Should appear in unmatched.",
+      ruleOrTip: "Always keep unmatched notes.",
+    },
+  ]);
+
+  assert.equal(result.spans.length, 2);
+  assert.equal(result.unmatched.length, 1);
+  assert.equal(result.unmatched[0].annotation.quote, "completely missing quote");
+  assert.equal(
+    essay.slice(result.spans[0].start, result.spans[0].end),
+    "technology improves   education."
+  );
+  assert.equal(
+    essay.slice(result.spans[1].start, result.spans[1].end),
+    "students’ focus may decline."
+  );
+});
+
+test("SQLite Writing CRUD roundtrip creates topic, submission, evaluation, and deletes cleanly", () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ielts-db-test-"));
+  const dbFile = path.join(tempDir, "test.db");
+  process.env.SQLITE_DB_PATH = dbFile;
+
+  const topic = createTopic({
+    taskType: "task2",
+    questionType: "Opinion (Agree / Disagree)",
+    theme: "Education",
+    promptText: "Some people think universities should be free for all students.",
+    chartSpec: null,
+    isCustom: false,
+  });
+
+  const { submissionId } = createSubmissionWithEvaluation({
+    topicId: topic.id,
+    essayText: "Free university education can promote social mobility across society.",
+    wordCount: 10,
+    durationSeconds: 320,
+    examMode: true,
+    modelName: "test-model",
+    overallBand: 7.0,
+    taTrBand: 7.0,
+    ccBand: 7.0,
+    lrBand: 7.0,
+    graBand: 7.0,
+    evaluationPayload: {
+      taskAchievementOrResponse: {
+        band: 7.0,
+        summary: "Clear stance.",
+        whyThisScore: "Addresses prompt clearly.",
+        toUnlockNextBand: "Extend with concrete evidence.",
+        strengths: ["Direct thesis"],
+        weaknesses: ["Needs more depth"],
+      },
+      coherenceAndCohesion: {
+        band: 7.0,
+        summary: "Logical flow.",
+        whyThisScore: "Clear progression.",
+        toUnlockNextBand: "Use subtler referencing.",
+        strengths: [],
+        weaknesses: [],
+      },
+      lexicalResource: {
+        band: 7.0,
+        summary: "Good collocations.",
+        whyThisScore: "Uses 'social mobility'.",
+        toUnlockNextBand: "Broaden academic lexis.",
+        strengths: [],
+        weaknesses: [],
+      },
+      grammaticalRangeAndAccuracy: {
+        band: 7.0,
+        summary: "Accurate sentence.",
+        whyThisScore: "Error-free.",
+        toUnlockNextBand: "Add complex clauses.",
+        strengths: [],
+        weaknesses: [],
+      },
+      examinerOverview: "Solid Band 7.0 sample.",
+      annotations: [],
+      paragraphRewrites: [],
+      vocabularyUpgrades: [],
+      topPriorities: ["Develop body paragraphs fully."],
+    },
+  });
+
+  const detail = getSubmissionDetailById(submissionId);
+  assert.ok(detail);
+  assert.equal(detail.evaluation.overallBand, 7.0);
+  assert.equal(detail.submission.attemptNumber, 1);
+
+  const list = listSubmissions({ taskType: "task2" });
+  assert.ok(list.some((item) => item.id === submissionId));
+
+  assert.equal(deleteSubmissionById(submissionId), true);
+  assert.equal(getSubmissionDetailById(submissionId), null);
+
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+test("SQLite Speaking CRUD roundtrip supports retakes, turns, evaluation, and audio cleanup", () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ielts-speaking-test-"));
+  process.env.SQLITE_DB_PATH = path.join(tempDir, "test.db");
+  process.env.SPEAKING_AUDIO_DIR = path.join(tempDir, "audio");
+
+  const plan = {
+    theme: "Travel & Places",
+    part1Intro: "Let's talk about travel.",
+    part1Questions: ["Do you enjoy travelling?"],
+    cueCard: {
+      topicTitle: "Describe a memorable journey you took.",
+      instructions: "You should say:",
+      bulletPoints: ["where you went", "who you went with", "what happened", "and explain why it was memorable"],
+      followUpLeadIn: "Would you go back?",
+    },
+    part3Questions: ["How has tourism changed in your country?"],
+  };
+
+  const session1 = createSpeakingSession({
+    mode: "full",
+    theme: plan.theme,
+    cueCard: plan.cueCard,
+    questionsPlan: plan,
+  });
+
+  const audioDir1 = path.join(process.env.SPEAKING_AUDIO_DIR, session1.id);
+  fs.mkdirSync(audioDir1, { recursive: true });
+  const clipPath = path.join(audioDir1, "turn-0.webm");
+  fs.writeFileSync(clipPath, Buffer.from("fake-audio"));
+
+  saveSpeakingTurn({
+    sessionId: session1.id,
+    part: 1,
+    turnIndex: 0,
+    questionText: "Do you enjoy travelling?",
+    userNotes: "",
+    transcriptText: "Yes, I really love exploring coastal towns whenever I get time off.",
+    audioPath: clipPath,
+    durationSeconds: 10,
+    wordCount: 12,
+    wpm: 72,
+    fillerCount: 0,
+  });
+
+  saveSpeakingEvaluation({
+    sessionId: session1.id,
+    modelName: "test-model",
+    overallBand: 7.0,
+    fcBand: 7.0,
+    lrBand: 7.0,
+    graBand: 7.0,
+    prBand: 7.0,
+    pronunciationBasis: "transcript_inferred",
+    payload: {
+      fluencyAndCoherence: {
+        band: 7.0,
+        summary: "Smooth response.",
+        whyThisScore: "Clear expansion.",
+        toUnlockNextBand: "Extend with a contrast.",
+        strengths: [],
+        weaknesses: [],
+      },
+      lexicalResource: {
+        band: 7.0,
+        summary: "Natural phrasing.",
+        whyThisScore: "Good collocation 'coastal towns'.",
+        toUnlockNextBand: "Add idiomatic phrasing.",
+        strengths: [],
+        weaknesses: [],
+      },
+      grammaticalRangeAndAccuracy: {
+        band: 7.0,
+        summary: "Accurate complex clause.",
+        whyThisScore: "Error-free.",
+        toUnlockNextBand: "Vary sentence openers.",
+        strengths: [],
+        weaknesses: [],
+      },
+      pronunciation: {
+        band: 7.0,
+        summary: "Inferred from fluency.",
+        whyThisScore: "Steady pacing.",
+        toUnlockNextBand: "Use audio model for direct scoring.",
+        strengths: [],
+        weaknesses: [],
+      },
+      examinerOverview: "Good start.",
+      annotations: [],
+      turnUpgrades: [],
+      vocabularyUpgrades: [],
+      topPriorities: ["Elaborate further in Part 1."],
+    },
+  });
+
+  // Retake linked to session1
+  const session2 = createSpeakingSession({
+    mode: session1.mode,
+    theme: session1.theme,
+    cueCard: session1.cueCard,
+    questionsPlan: session1.questionsPlan,
+    parentSessionId: session1.id,
+  });
+
+  assert.equal(session2.attemptNumber, 2);
+  assert.equal(session2.rootSessionId, session1.id);
+
+  const detail1 = getSpeakingSessionDetailById(session1.id);
+  assert.ok(detail1);
+  assert.equal(detail1.attempts.length, 2);
+  assert.equal(detail1.evaluation?.overallBand, 7.0);
+
+  const list = listSpeakingSessions({ mode: "full" });
+  assert.equal(list.length, 2);
+
+  assert.equal(deleteSpeakingSessionById(session1.id), true);
+  assert.equal(fs.existsSync(audioDir1), false);
+  assert.equal(getSpeakingSessionDetailById(session1.id), null);
+
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+test("encodePcmToWav writes a valid 16kHz 16-bit mono RIFF/WAVE header", () => {
+  const samples = new Float32Array([0, 0.5, -0.5, 1, -1]);
+  const wav = encodePcmToWav(samples, 16000);
+  assert.equal(wav.length, 44 + samples.length * 2);
+  assert.equal(String.fromCharCode(...wav.slice(0, 4)), "RIFF");
+  assert.equal(String.fromCharCode(...wav.slice(8, 12)), "WAVE");
+  assert.equal(String.fromCharCode(...wav.slice(12, 16)), "fmt ");
+  assert.equal(String.fromCharCode(...wav.slice(36, 40)), "data");
+});
+
+test("extractMessageContentFromChatBody parses both JSON completions and SSE chunk streams", () => {
+  const standardJson = JSON.stringify({
+    choices: [{ message: { content: '{"ok":true}' } }],
+  });
+  assert.equal(extractMessageContentFromChatBody(standardJson), '{"ok":true}');
+
+  const sseStream = [
+    'data: {"id":"1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant"}}]}',
+    "",
+    'data: {"id":"1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"```json\\n{\\"heard\\": "}}]}',
+    "",
+    'data: {"id":"1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"\\"hello\\"}\\n```"}}]}',
+    "",
+    "data: [DONE]",
+  ].join("\n");
+  assert.equal(
+    extractMessageContentFromChatBody(sseStream),
+    '```json\n{"heard": "hello"}\n```'
+  );
+});
+
+test("Deepgram provider detection and URL normalization handle defaults cleanly", () => {
+  assert.equal(
+    resolveSpeechProvider({
+      explicitProvider: "deepgram",
+      deepgramModelPrefixes: ["nova-"],
+    }),
+    "deepgram"
+  );
+  assert.equal(
+    resolveSpeechProvider({
+      model: "nova-3",
+      deepgramModelPrefixes: ["nova-"],
+    }),
+    "deepgram"
+  );
+  assert.equal(
+    resolveSpeechProvider({
+      baseURL: "https://api.deepgram.com/v1",
+      deepgramModelPrefixes: ["aura-"],
+    }),
+    "deepgram"
+  );
+  assert.equal(
+    resolveSpeechProvider({
+      model: "whisper-1",
+      deepgramModelPrefixes: ["nova-"],
+    }),
+    "openai"
+  );
+
+  assert.equal(
+    buildDeepgramUrl("https://api.deepgram.com", "/v1/listen"),
+    "https://api.deepgram.com/v1/listen"
+  );
+  assert.equal(
+    buildDeepgramUrl("https://api.deepgram.com/v1/", "/v1/speak"),
+    "https://api.deepgram.com/v1/speak"
+  );
+
+  const prev = {
+    STT_PROVIDER: process.env.STT_PROVIDER,
+    STT_API_KEY: process.env.STT_API_KEY,
+    STT_MODEL: process.env.STT_MODEL,
+    STT_BASE_URL: process.env.STT_BASE_URL,
+    TTS_PROVIDER: process.env.TTS_PROVIDER,
+    TTS_API_KEY: process.env.TTS_API_KEY,
+    TTS_MODEL: process.env.TTS_MODEL,
+    TTS_BASE_URL: process.env.TTS_BASE_URL,
+  };
+  try {
+    delete process.env.STT_BASE_URL;
+    delete process.env.STT_MODEL;
+    delete process.env.TTS_BASE_URL;
+    delete process.env.TTS_MODEL;
+    process.env.STT_PROVIDER = "deepgram";
+    process.env.STT_API_KEY = "dg-test-key";
+    process.env.TTS_PROVIDER = "deepgram";
+    process.env.TTS_API_KEY = "dg-test-key";
+
+    const summary = getLlmConfigSummary();
+    assert.equal(summary.stt.provider, "deepgram");
+    assert.equal(summary.stt.baseUrlHost, "api.deepgram.com");
+    assert.equal(summary.stt.model, "nova-3");
+    assert.equal(summary.stt.configured, true);
+
+    assert.equal(summary.tts.provider, "deepgram");
+    assert.equal(summary.tts.baseUrlHost, "api.deepgram.com");
+    assert.equal(summary.tts.model, "aura-2-thalia-en");
+    assert.equal(summary.tts.configured, true);
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});

@@ -1,0 +1,318 @@
+import { z } from "zod";
+
+export const TaskTypeSchema = z.enum(["task1", "task2"]);
+export type TaskType = z.infer<typeof TaskTypeSchema>;
+
+export const ChartTypeSchema = z.enum(["bar", "line", "pie", "table"]);
+export type ChartType = z.infer<typeof ChartTypeSchema>;
+
+export const Task1ChartSeriesSchema = z.object({
+  name: z.string().min(1),
+  values: z.array(z.number()).min(1),
+});
+
+export const Task1ChartSpecSchema = z.object({
+  chartType: ChartTypeSchema,
+  title: z.string().min(1),
+  subtitle: z.string().optional().default(""),
+  unit: z.string().optional().default(""),
+  xAxisLabel: z.string().optional().default(""),
+  yAxisLabel: z.string().optional().default(""),
+  categories: z.array(z.string().min(1)).min(2),
+  series: z.array(Task1ChartSeriesSchema).min(1),
+});
+
+export type Task1ChartSpec = z.infer<typeof Task1ChartSpecSchema>;
+
+export const GeneratedTopicSchema = z.object({
+  questionType: z.string().min(1),
+  theme: z.string().min(1),
+  promptText: z.string().min(20),
+  chartSpec: Task1ChartSpecSchema.nullable().optional(),
+});
+
+export type GeneratedTopicPayload = z.infer<typeof GeneratedTopicSchema>;
+
+export interface TopicRecord {
+  id: string;
+  taskType: TaskType;
+  questionType: string;
+  theme: string;
+  promptText: string;
+  chartSpec: Task1ChartSpec | null;
+  isCustom: boolean;
+  createdAt: string;
+}
+
+export const AnnotationCategorySchema = z.enum([
+  "grammar",
+  "vocabulary",
+  "coherence",
+  "strength",
+]);
+export type AnnotationCategory = z.infer<typeof AnnotationCategorySchema>;
+
+export const AnnotationItemSchema = z.object({
+  quote: z.string().min(1),
+  category: AnnotationCategorySchema,
+  issue: z.string().min(1),
+  suggestion: z.string().min(1),
+  ruleOrTip: z.string().min(1),
+});
+export type AnnotationItem = z.infer<typeof AnnotationItemSchema>;
+
+export const ParagraphRewriteSchema = z.object({
+  label: z.string().min(1),
+  original: z.string().min(1),
+  upgradedBand8: z.string().min(1),
+  keyUpgrades: z.array(z.string()).default([]),
+});
+export type ParagraphRewrite = z.infer<typeof ParagraphRewriteSchema>;
+
+export const VocabularyUpgradeSchema = z.object({
+  used: z.string().min(1),
+  better: z.string().min(1),
+  context: z.string().min(1),
+});
+export type VocabularyUpgrade = z.infer<typeof VocabularyUpgradeSchema>;
+
+export const CriterionFeedbackSchema = z.object({
+  band: z.number().min(0).max(9),
+  summary: z.string().min(1),
+  whyThisScore: z.string().min(1),
+  toUnlockNextBand: z.string().min(1),
+  strengths: z.array(z.string()).default([]),
+  weaknesses: z.array(z.string()).default([]),
+});
+export type CriterionFeedback = z.infer<typeof CriterionFeedbackSchema>;
+
+export const EvaluationPayloadSchema = z.object({
+  taskAchievementOrResponse: CriterionFeedbackSchema,
+  coherenceAndCohesion: CriterionFeedbackSchema,
+  lexicalResource: CriterionFeedbackSchema,
+  grammaticalRangeAndAccuracy: CriterionFeedbackSchema,
+  examinerOverview: z.string().min(1),
+  annotations: z.array(AnnotationItemSchema).default([]),
+  paragraphRewrites: z.array(ParagraphRewriteSchema).default([]),
+  vocabularyUpgrades: z.array(VocabularyUpgradeSchema).default([]),
+  topPriorities: z.array(z.string()).min(1).max(7),
+});
+export type EvaluationPayload = z.infer<typeof EvaluationPayloadSchema>;
+
+export interface SubmissionSummary {
+  id: string;
+  topicId: string;
+  taskType: TaskType;
+  questionType: string;
+  theme: string;
+  promptText: string;
+  attemptNumber: number;
+  wordCount: number;
+  durationSeconds: number;
+  examMode: boolean;
+  createdAt: string;
+  overallBand: number;
+  taTrBand: number;
+  ccBand: number;
+  lrBand: number;
+  graBand: number;
+  modelName: string;
+}
+
+export interface SubmissionDetail {
+  submission: {
+    id: string;
+    topicId: string;
+    parentSubmissionId: string | null;
+    attemptNumber: number;
+    essayText: string;
+    wordCount: number;
+    durationSeconds: number;
+    examMode: boolean;
+    createdAt: string;
+  };
+  topic: TopicRecord;
+  evaluation: {
+    id: string;
+    modelName: string;
+    overallBand: number;
+    taTrBand: number;
+    ccBand: number;
+    lrBand: number;
+    graBand: number;
+    payload: EvaluationPayload;
+    createdAt: string;
+  };
+  attempts: Array<{
+    id: string;
+    attemptNumber: number;
+    overallBand: number;
+    wordCount: number;
+    createdAt: string;
+  }>;
+}
+
+// ==========================================
+// IELTS Speaking Types & Schemas
+// ==========================================
+
+export const SpeakingModeSchema = z.enum(["full", "part1", "part2", "part3"]);
+export type SpeakingMode = z.infer<typeof SpeakingModeSchema>;
+
+export const SpeakingPartSchema = z.union([
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+]);
+export type SpeakingPart = z.infer<typeof SpeakingPartSchema>;
+
+export const SpeakingCueCardSchema = z.object({
+  topicTitle: z.string().min(3),
+  instructions: z.string().min(5),
+  bulletPoints: z.array(z.string().min(2)).min(2).max(5),
+  followUpLeadIn: z.string().optional().default(""),
+});
+export type SpeakingCueCard = z.infer<typeof SpeakingCueCardSchema>;
+
+export const SpeakingPlanSchema = z.object({
+  theme: z.string().min(1),
+  part1Intro: z.string().optional().default(""),
+  part1Questions: z.array(z.string().min(5)).default([]),
+  cueCard: SpeakingCueCardSchema.nullable().optional().default(null),
+  part3Questions: z.array(z.string().min(5)).default([]),
+});
+export type SpeakingPlan = z.infer<typeof SpeakingPlanSchema>;
+
+export const SpeakingFollowUpSchema = z.object({
+  examinerReaction: z.string().optional().default(""),
+  followUpQuestion: z.string().min(5),
+});
+export type SpeakingFollowUp = z.infer<typeof SpeakingFollowUpSchema>;
+
+export const SpeakingAnnotationCategorySchema = z.enum([
+  "fluency",
+  "grammar",
+  "vocabulary",
+  "strength",
+]);
+export type SpeakingAnnotationCategory = z.infer<
+  typeof SpeakingAnnotationCategorySchema
+>;
+
+export const SpeakingAnnotationItemSchema = z.object({
+  turnIndex: z.number().int().min(0),
+  quote: z.string().min(1),
+  category: SpeakingAnnotationCategorySchema,
+  issue: z.string().min(1),
+  suggestion: z.string().min(1),
+  ruleOrTip: z.string().min(1),
+});
+export type SpeakingAnnotationItem = z.infer<
+  typeof SpeakingAnnotationItemSchema
+>;
+
+export const SpeakingTurnUpgradeSchema = z.object({
+  turnIndex: z.number().int().min(0),
+  part: SpeakingPartSchema,
+  question: z.string().min(1),
+  originalTranscript: z.string().min(1),
+  naturalBand8Spoken: z.string().min(1),
+  keyUpgrades: z.array(z.string()).default([]),
+});
+export type SpeakingTurnUpgrade = z.infer<typeof SpeakingTurnUpgradeSchema>;
+
+export const PronunciationBasisSchema = z.enum([
+  "audio_model",
+  "transcript_inferred",
+]);
+export type PronunciationBasis = z.infer<typeof PronunciationBasisSchema>;
+
+export const SpeakingEvaluationPayloadSchema = z.object({
+  fluencyAndCoherence: CriterionFeedbackSchema,
+  lexicalResource: CriterionFeedbackSchema,
+  grammaticalRangeAndAccuracy: CriterionFeedbackSchema,
+  pronunciation: CriterionFeedbackSchema,
+  examinerOverview: z.string().min(1),
+  annotations: z.array(SpeakingAnnotationItemSchema).default([]),
+  turnUpgrades: z.array(SpeakingTurnUpgradeSchema).default([]),
+  vocabularyUpgrades: z.array(VocabularyUpgradeSchema).default([]),
+  topPriorities: z.array(z.string()).min(1).max(7),
+});
+export type SpeakingEvaluationPayload = z.infer<
+  typeof SpeakingEvaluationPayloadSchema
+>;
+
+export interface SpeakingTurnRecord {
+  id: string;
+  sessionId: string;
+  part: SpeakingPart;
+  turnIndex: number;
+  questionText: string;
+  userNotes: string;
+  transcriptText: string;
+  audioPath: string | null;
+  durationSeconds: number;
+  wordCount: number;
+  wpm: number;
+  fillerCount: number;
+  createdAt: string;
+}
+
+export interface SpeakingSessionRecord {
+  id: string;
+  rootSessionId: string;
+  parentSessionId: string | null;
+  attemptNumber: number;
+  mode: SpeakingMode;
+  theme: string;
+  cueCard: SpeakingCueCard | null;
+  questionsPlan: SpeakingPlan;
+  status: "in_progress" | "completed";
+  createdAt: string;
+}
+
+export interface SpeakingSessionSummary {
+  id: string;
+  rootSessionId: string;
+  attemptNumber: number;
+  mode: SpeakingMode;
+  theme: string;
+  titlePreview: string;
+  turnCount: number;
+  totalDurationSeconds: number;
+  avgWpm: number;
+  totalFillers: number;
+  status: "in_progress" | "completed";
+  createdAt: string;
+  overallBand: number | null;
+  fcBand: number | null;
+  lrBand: number | null;
+  graBand: number | null;
+  prBand: number | null;
+  pronunciationBasis: PronunciationBasis | null;
+  modelName: string | null;
+}
+
+export interface SpeakingSessionDetail {
+  session: SpeakingSessionRecord;
+  turns: SpeakingTurnRecord[];
+  evaluation: {
+    id: string;
+    modelName: string;
+    overallBand: number;
+    fcBand: number;
+    lrBand: number;
+    graBand: number;
+    prBand: number;
+    pronunciationBasis: PronunciationBasis;
+    payload: SpeakingEvaluationPayload;
+    createdAt: string;
+  } | null;
+  attempts: Array<{
+    id: string;
+    attemptNumber: number;
+    overallBand: number | null;
+    avgWpm: number;
+    createdAt: string;
+  }>;
+}
