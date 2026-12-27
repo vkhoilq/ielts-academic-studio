@@ -34,8 +34,11 @@ export function PracticeWorkspace() {
   const searchParams = useSearchParams();
   const queryTopicId = searchParams.get("topicId");
   const reviseFromId = searchParams.get("reviseFrom");
+  const taskParam = searchParams.get("task");
 
-  const [taskType, setTaskType] = useState<TaskType>("task2");
+  const [taskType, setTaskType] = useState<TaskType>(
+    taskParam === "task1" ? "task1" : "task2"
+  );
   const [questionType, setQuestionType] = useState<string>("");
   const [theme, setTheme] = useState<string>("");
 
@@ -172,7 +175,7 @@ export function PracticeWorkspace() {
       setTimerRunning(true);
       setShowCustomForm(false);
       if (reviseFromId || queryTopicId) {
-        router.replace("/");
+        router.replace("/writing");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to generate topic.");
@@ -436,7 +439,7 @@ export function PracticeWorkspace() {
             type="button"
             onClick={() => {
               setParentSubmissionId(null);
-              router.replace("/");
+              router.replace("/writing");
             }}
             className="text-xs font-semibold underline hover:text-indigo-950"
           >

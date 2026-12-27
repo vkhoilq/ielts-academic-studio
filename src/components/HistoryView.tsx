@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowUpRight,
+  BookOpen,
   Loader2,
   Mic,
   PenLine,
@@ -13,6 +14,8 @@ import {
 } from "lucide-react";
 import { formatDuration } from "@/lib/ielts";
 import type {
+  ReadingAttemptSummary,
+  ReadingMode,
   SpeakingMode,
   SpeakingSessionSummary,
   SubmissionSummary,
@@ -20,14 +23,14 @@ import type {
 } from "@/lib/types";
 import { BandBadge, formatBand } from "./BandBadge";
 
-type SkillTab = "all" | "writing" | "speaking";
+type SkillTab = "all" | "writing" | "speaking" | "reading";
 
 interface TrendPoint {
   id: string;
   band: number;
   createdAt: string;
   label: string;
-  kind: "writing" | "speaking";
+  kind: "writing" | "speaking" | "reading";
 }
 
 function ScoreTrendChart({ points }: { points: TrendPoint[] }) {
@@ -69,7 +72,7 @@ function ScoreTrendChart({ points }: { points: TrendPoint[] }) {
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-      <div className="mb-2 flex items-center justify-between">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
           <TrendingUp className="h-4 w-4 text-indigo-600" />
           Band Score Trend (last {ordered.length} sessions)
@@ -82,6 +85,10 @@ function ScoreTrendChart({ points }: { points: TrendPoint[] }) {
           <span className="inline-flex items-center gap-1">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />
             Speaking
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-600" />
+            Reading
           </span>
         </div>
       </div>
@@ -113,7 +120,7 @@ function ScoreTrendChart({ points }: { points: TrendPoint[] }) {
           <path
             d={d}
             fill="none"
-            stroke="#4f46e5"
+            stroke="#64748b"
             strokeWidth={2}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -125,7 +132,13 @@ function ScoreTrendChart({ points }: { points: TrendPoint[] }) {
                 cy={p.y}
                 r={4.5}
                 fill="#ffffff"
-                stroke={p.kind === "speaking" ? "#059669" : "#4f46e5"}
+                stroke={
+                  p.kind === "speaking"
+                    ? "#059669"
+                    : p.kind === "reading"
+                      ? "#d97706"
+                      : "#4f46e5"
+                }
                 strokeWidth={2.5}
               />
               <text
@@ -160,11 +173,13 @@ export function HistoryView() {
   const [speakingItems, setSpeakingItems] = useState<SpeakingSessionSummary[]>(
     []
   );
+  const [readingItems, setReadingItems] = useState<ReadingAttemptSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [writingFilter, setWritingFilter] = useState<TaskType | "all">("all");
   const [speakingFilter, setSpeakingFilter] = useState<SpeakingMode | "all">(
     "all"
   );
+  const [readingFilter, setReadingFilter] = useState<ReadingMode | "all">("all");
   const [search, setSearch] = useState("");
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
 
@@ -180,9 +195,14 @@ export function HistoryView() {
         if (speakingFilter !== "all") sParams.set("mode", speakingFilter);
         if (search.trim()) sParams.set("search", search.trim());
 
-        const [wRes, sRes] = await Promise.all([
+        const rParams = new URLSearchParams();
+        if (readingFilter !== "all") rParams.set("mode", readingFilter);
+        if (search.trim()) rParams.set("search", search.trim());
+
+        const [wRes, sRes, rRes] = await Promise.all([
           fetch(`/api/submissions?${wParams.toString()}`),
           fetch(`/api/speaking/sessions?${sParams.toString()}`),
+          fetch(`/api/reading/attempts?${rParams.toString()}`),
         ]);
         if (wRes.ok) {
           const wData = await wRes.json();
@@ -192,12 +212,16 @@ export function HistoryView() {
           const sData = await sRes.json();
           setSpeakingItems(sData.sessions ?? []);
         }
+        if (rRes.ok) {
+          const rData = await rRes.json();
+          setReadingItems(rData.attempts ?? []);
+        }
       } finally {
         setLoading(false);
       }
     }, 150);
     return () => clearTimeout(handle);
-  }, [writingFilter, speakingFilter, search]);
+  }, [writingFilter, speakingFilter, readingFilter, search]);
 
   async function handleDeleteWriting(id: string) {
     if (!window.confirm("Delete this writing submission from history?")) return;
@@ -232,10 +256,26 @@ export function HistoryView() {
     }
   }
 
+  async function handleDeleteReading(id: string) {
+    if (!window.confirm("Delete this reading attempt from history?")) return;
+    setDeletingKey(`r-${id}`);
+    try {
+      const res = await fetch(`/api/reading/attempts/${id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setReadingItems((prev) => prev.filter((item) => item.id !== id));
+      }
+    } finally {
+      setDeletingKey(null);
+    }
+  }
+
   const unifiedList = useMemo(() => {
     const entries: Array<
       | { kind: "writing"; createdAt: string; item: SubmissionSummary }
       | { kind: "speaking"; createdAt: string; item: SpeakingSessionSummary }
+      | { kind: "reading"; createdAt: string; item: ReadingAttemptSummary }
     > = [];
 
     if (skillTab === "all" || skillTab === "writing") {
@@ -248,13 +288,18 @@ export function HistoryView() {
         entries.push({ kind: "speaking", createdAt: item.createdAt, item });
       }
     }
+    if (skillTab === "all" || skillTab === "reading") {
+      for (const item of readingItems) {
+        entries.push({ kind: "reading", createdAt: item.createdAt, item });
+      }
+    }
 
     entries.sort(
       (a, b) =>
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
     return entries;
-  }, [skillTab, writingItems, speakingItems]);
+  }, [skillTab, writingItems, speakingItems, readingItems]);
 
   const trendPoints = useMemo<TrendPoint[]>(() => {
     const pts: TrendPoint[] = [];
@@ -271,13 +316,21 @@ export function HistoryView() {
           label,
           kind: "writing",
         });
-      } else if (entry.item.overallBand !== null) {
+      } else if (entry.kind === "speaking" && entry.item.overallBand !== null) {
         pts.push({
           id: entry.item.id,
           band: entry.item.overallBand,
           createdAt: entry.createdAt,
           label,
           kind: "speaking",
+        });
+      } else if (entry.kind === "reading") {
+        pts.push({
+          id: entry.item.id,
+          band: entry.item.estimatedBand,
+          createdAt: entry.createdAt,
+          label,
+          kind: "reading",
         });
       }
     }
@@ -289,13 +342,16 @@ export function HistoryView() {
     const scoredSpeaking = speakingItems
       .filter((s) => s.overallBand !== null)
       .map((s) => s.overallBand as number);
+    const scoredReading = readingItems.map((r) => r.estimatedBand);
 
     const activeScores =
       skillTab === "writing"
         ? scoredWriting
         : skillTab === "speaking"
           ? scoredSpeaking
-          : [...scoredWriting, ...scoredSpeaking];
+          : skillTab === "reading"
+            ? scoredReading
+            : [...scoredWriting, ...scoredSpeaking, ...scoredReading];
 
     const avg =
       activeScores.length > 0
@@ -306,27 +362,20 @@ export function HistoryView() {
         : null;
     const best = activeScores.length > 0 ? Math.max(...activeScores) : null;
 
-    const writingAvg =
-      scoredWriting.length > 0
-        ? (
-            scoredWriting.reduce((a, b) => a + b, 0) / scoredWriting.length
-          ).toFixed(1)
-        : "—";
-    const speakingAvg =
-      scoredSpeaking.length > 0
-        ? (
-            scoredSpeaking.reduce((a, b) => a + b, 0) / scoredSpeaking.length
-          ).toFixed(1)
+    const formatAvg = (arr: number[]) =>
+      arr.length > 0
+        ? (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1)
         : "—";
 
     return {
       total: unifiedList.length,
       avg,
       best,
-      writingAvg,
-      speakingAvg,
+      writingAvg: formatAvg(scoredWriting),
+      speakingAvg: formatAvg(scoredSpeaking),
+      readingAvg: formatAvg(scoredReading),
     };
-  }, [skillTab, writingItems, speakingItems, unifiedList.length]);
+  }, [skillTab, writingItems, speakingItems, readingItems, unifiedList.length]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-6">
@@ -336,24 +385,31 @@ export function HistoryView() {
             Practice History &amp; Progress
           </h1>
           <p className="text-sm text-slate-500">
-            Review Writing &amp; Speaking bands, replay recordings, or retake
-            earlier prompts.
+            Review Writing, Speaking, and Reading bands, replay recordings, or
+            retake earlier tests.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            href="/writing"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
             <PenLine className="h-4 w-4" />
             New Writing
           </Link>
           <Link
             href="/speaking"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-700"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
             <Mic className="h-4 w-4" />
             New Speaking
+          </Link>
+          <Link
+            href="/reading"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-amber-700"
+          >
+            <BookOpen className="h-4 w-4" />
+            New Reading
           </Link>
         </div>
       </div>
@@ -387,6 +443,7 @@ export function HistoryView() {
           <div className="mt-1.5 text-xs font-semibold text-slate-800 space-y-0.5">
             <div>Writing: {stats.writingAvg}</div>
             <div>Speaking: {stats.speakingAvg}</div>
+            <div>Reading: {stats.readingAvg}</div>
           </div>
         </div>
       </div>
@@ -402,6 +459,7 @@ export function HistoryView() {
                 { id: "all", label: "All Skills" },
                 { id: "writing", label: "Writing" },
                 { id: "speaking", label: "Speaking" },
+                { id: "reading", label: "Reading" },
               ] as const
             ).map((tab) => (
               <button
@@ -448,6 +506,21 @@ export function HistoryView() {
               <option value="part3">Part 3</option>
             </select>
           ) : null}
+
+          {skillTab === "reading" ? (
+            <select
+              value={readingFilter}
+              onChange={(e) =>
+                setReadingFilter(e.target.value as ReadingMode | "all")
+              }
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
+            >
+              <option value="all">All Modes</option>
+              <option value="single">Single Passage</option>
+              <option value="full">Full Mock (40Q)</option>
+              <option value="drill">Type Drill</option>
+            </select>
+          ) : null}
         </div>
 
         <div className="relative w-full md:w-80">
@@ -456,7 +529,7 @@ export function HistoryView() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search prompts, themes, or essays…"
+            placeholder="Search prompts, titles, or themes…"
             className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none"
           />
         </div>
@@ -473,9 +546,9 @@ export function HistoryView() {
           <p className="text-sm text-slate-600">
             No saved sessions match your filter yet.
           </p>
-          <div className="flex justify-center gap-2">
+          <div className="flex flex-wrap justify-center gap-2">
             <Link
-              href="/"
+              href="/writing"
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
             >
               Start Writing
@@ -485,6 +558,12 @@ export function HistoryView() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
             >
               Start Speaking
+            </Link>
+            <Link
+              href="/reading"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+            >
+              Start Reading
             </Link>
           </div>
         </div>
@@ -566,24 +645,119 @@ export function HistoryView() {
               );
             }
 
+            if (entry.kind === "speaking") {
+              const item = entry.item;
+              return (
+                <div
+                  key={`s-${item.id}`}
+                  className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs hover:border-slate-300 transition-colors"
+                >
+                  <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                    <div className="space-y-2 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                          Speaking ·{" "}
+                          {item.mode === "full"
+                            ? "Full Mock"
+                            : item.mode.toUpperCase()}
+                        </span>
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
+                          {item.theme}
+                        </span>
+                        {item.attemptNumber > 1 ? (
+                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+                            Attempt #{item.attemptNumber}
+                          </span>
+                        ) : null}
+                        <span className="text-xs text-slate-400">
+                          {new Date(item.createdAt).toLocaleString()}
+                        </span>
+                      </div>
+
+                      <Link
+                        href={`/speaking/sessions/${item.id}`}
+                        className="block text-sm font-medium text-slate-900 hover:text-indigo-700 line-clamp-2"
+                      >
+                        {item.titlePreview}
+                      </Link>
+
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                        <span>{item.turnCount} turns</span>
+                        <span>·</span>
+                        <span>{formatDuration(item.totalDurationSeconds)}</span>
+                        <span>·</span>
+                        <span>{item.avgWpm} WPM</span>
+                        <span>·</span>
+                        <span>{item.totalFillers} fillers</span>
+                        {item.overallBand !== null ? (
+                          <>
+                            <span>·</span>
+                            <span className="font-mono text-[11px]">
+                              FC: {formatBand(item.fcBand ?? 0)} | LR:{" "}
+                              {formatBand(item.lrBand ?? 0)} | GRA:{" "}
+                              {formatBand(item.graBand ?? 0)} | PR:{" "}
+                              {formatBand(item.prBand ?? 0)}
+                            </span>
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between md:justify-end gap-3 shrink-0">
+                      {item.overallBand !== null ? (
+                        <BandBadge score={item.overallBand} size="md" />
+                      ) : (
+                        <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                          Unscored
+                        </span>
+                      )}
+                      <Link
+                        href={`/speaking/sessions/${item.id}`}
+                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Review
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </Link>
+                      <button
+                        type="button"
+                        disabled={deletingKey === `s-${item.id}`}
+                        onClick={() => handleDeleteSpeaking(item.id)}
+                        title="Delete speaking session"
+                        className="rounded-xl border border-slate-200 p-2 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
             const item = entry.item;
             return (
               <div
-                key={`s-${item.id}`}
+                key={`r-${item.id}`}
                 className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs hover:border-slate-300 transition-colors"
               >
                 <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                   <div className="space-y-2 min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
-                        Speaking ·{" "}
+                      <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                        Reading ·{" "}
                         {item.mode === "full"
                           ? "Full Mock"
-                          : item.mode.toUpperCase()}
+                          : item.mode === "drill"
+                            ? "Drill"
+                            : "Single"}
                       </span>
                       <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
                         {item.theme}
                       </span>
+                      {item.isCustom ? (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+                          Custom
+                        </span>
+                      ) : null}
                       {item.attemptNumber > 1 ? (
                         <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
                           Attempt #{item.attemptNumber}
@@ -595,28 +769,28 @@ export function HistoryView() {
                     </div>
 
                     <Link
-                      href={`/speaking/sessions/${item.id}`}
+                      href={`/reading/attempts/${item.id}`}
                       className="block text-sm font-medium text-slate-900 hover:text-indigo-700 line-clamp-2"
                     >
-                      {item.titlePreview}
+                      {item.title}
                     </Link>
 
                     <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
-                      <span>{item.turnCount} turns</span>
+                      <span>
+                        Score:{" "}
+                        <strong className="text-slate-700">
+                          {item.rawScore}/{item.totalQuestions}
+                        </strong>
+                      </span>
                       <span>·</span>
-                      <span>{formatDuration(item.totalDurationSeconds)}</span>
-                      <span>·</span>
-                      <span>{item.avgWpm} WPM</span>
-                      <span>·</span>
-                      <span>{item.totalFillers} fillers</span>
-                      {item.overallBand !== null ? (
+                      <span>{formatDuration(item.durationSeconds)}</span>
+                      {item.breakdown.length > 0 ? (
                         <>
                           <span>·</span>
                           <span className="font-mono text-[11px]">
-                            FC: {formatBand(item.fcBand ?? 0)} | LR:{" "}
-                            {formatBand(item.lrBand ?? 0)} | GRA:{" "}
-                            {formatBand(item.graBand ?? 0)} | PR:{" "}
-                            {formatBand(item.prBand ?? 0)}
+                            {item.breakdown
+                              .map((b) => `${b.type.toUpperCase()}: ${b.correct}/${b.total}`)
+                              .join(" | ")}
                           </span>
                         </>
                       ) : null}
@@ -624,15 +798,9 @@ export function HistoryView() {
                   </div>
 
                   <div className="flex items-center justify-between md:justify-end gap-3 shrink-0">
-                    {item.overallBand !== null ? (
-                      <BandBadge score={item.overallBand} size="md" />
-                    ) : (
-                      <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
-                        Unscored
-                      </span>
-                    )}
+                    <BandBadge score={item.estimatedBand} size="md" />
                     <Link
-                      href={`/speaking/sessions/${item.id}`}
+                      href={`/reading/attempts/${item.id}`}
                       className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                     >
                       Review
@@ -640,9 +808,9 @@ export function HistoryView() {
                     </Link>
                     <button
                       type="button"
-                      disabled={deletingKey === `s-${item.id}`}
-                      onClick={() => handleDeleteSpeaking(item.id)}
-                      title="Delete speaking session"
+                      disabled={deletingKey === `r-${item.id}`}
+                      onClick={() => handleDeleteReading(item.id)}
+                      title="Delete reading attempt"
                       className="rounded-xl border border-slate-200 p-2 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
                     >
                       <Trash2 className="h-4 w-4" />

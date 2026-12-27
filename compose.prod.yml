@@ -1,0 +1,20 @@
+services:
+  ielts-studio:
+    image: ${DOCKERHUB_USER}/ielts-academic-studio:${IMAGE_TAG:-latest}
+    container_name: ielts-academic-studio
+    restart: unless-stopped
+    ports:
+      # Bind to Linux server LAN IP so external Caddy host can reverse-proxy to it
+      - "${BIND_HOST:-192.168.100.223}:${APP_PORT:-62001}:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      SQLITE_DB_PATH: /app/data/ielts.db
+      SPEAKING_AUDIO_DIR: /app/data/audio
+    volumes:
+      - ielts_data:/app/data
+
+volumes:
+  ielts_data:

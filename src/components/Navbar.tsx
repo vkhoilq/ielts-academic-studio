@@ -5,9 +5,11 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  BookOpen,
   BookOpenCheck,
   CheckCircle2,
   History,
+  LayoutGrid,
   Mic,
   PenLine,
 } from "lucide-react";
@@ -44,19 +46,23 @@ export function Navbar() {
   }, []);
 
   const navLinkClass = (active: boolean) =>
-    `inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+    `inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-sm font-medium transition-colors ${
       active
         ? "bg-indigo-50 text-indigo-700"
         : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
     }`;
 
-  const isWriting = pathname === "/";
+  const isHome = pathname === "/";
+  const isWriting = pathname.startsWith("/writing");
   const isSpeaking =
     pathname === "/speaking" || pathname === "/speaking/";
+  const isReading =
+    pathname === "/reading" || pathname === "/reading/";
   const isHistory =
     pathname.startsWith("/history") ||
     pathname.startsWith("/submissions") ||
-    pathname.startsWith("/speaking/sessions");
+    pathname.startsWith("/speaking/sessions") ||
+    pathname.startsWith("/reading/attempts");
 
   const llm = health?.llm;
   const statusTooltip = llm
@@ -70,8 +76,8 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
-        <div className="flex items-center gap-6">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="flex flex-wrap items-center gap-4 sm:gap-6">
           <Link href="/" className="flex items-center gap-2 text-slate-900">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm">
               <BookOpenCheck className="h-4 w-4" />
@@ -81,19 +87,27 @@ export function Navbar() {
                 IELTS Academic Studio
               </div>
               <div className="text-[11px] text-slate-500">
-                Writing &amp; Speaking
+                Writing, Speaking &amp; Reading
               </div>
             </div>
           </Link>
 
           <nav className="flex items-center gap-1">
-            <Link href="/" className={navLinkClass(isWriting)}>
+            <Link href="/" className={navLinkClass(isHome)}>
+              <LayoutGrid className="h-4 w-4" />
+              <span className="hidden sm:inline">Studio</span>
+            </Link>
+            <Link href="/writing" className={navLinkClass(isWriting)}>
               <PenLine className="h-4 w-4" />
               Writing
             </Link>
             <Link href="/speaking" className={navLinkClass(isSpeaking)}>
               <Mic className="h-4 w-4" />
               Speaking
+            </Link>
+            <Link href="/reading" className={navLinkClass(isReading)}>
+              <BookOpen className="h-4 w-4" />
+              Reading
             </Link>
             <Link href="/history" className={navLinkClass(isHistory)}>
               <History className="h-4 w-4" />
@@ -102,7 +116,7 @@ export function Navbar() {
           </nav>
         </div>
 
-        <div className="hidden sm:flex items-center gap-2">
+        <div className="hidden md:flex items-center gap-2">
           {llm ? (
             llm.configured ? (
               <div

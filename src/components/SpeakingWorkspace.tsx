@@ -60,8 +60,13 @@ export function SpeakingWorkspace() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const retakeFromId = searchParams.get("retakeFrom");
+  const modeParam = searchParams.get("mode");
+  const initialMode: SpeakingMode =
+    modeParam === "part1" || modeParam === "part2" || modeParam === "part3"
+      ? modeParam
+      : "full";
 
-  const [mode, setMode] = useState<SpeakingMode>("full");
+  const [mode, setMode] = useState<SpeakingMode>(initialMode);
   const [theme, setTheme] = useState<string>("");
   const [audioOnlyMode, setAudioOnlyMode] = useState<boolean>(false);
   const [questionRevealed, setQuestionRevealed] = useState<boolean>(true);

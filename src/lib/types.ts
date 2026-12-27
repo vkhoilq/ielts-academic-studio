@@ -316,3 +316,159 @@ export interface SpeakingSessionDetail {
     createdAt: string;
   }>;
 }
+
+// ==========================================
+// IELTS Academic Reading Types & Schemas
+// ==========================================
+
+export const ReadingModeSchema = z.enum(["full", "single", "drill"]);
+export type ReadingMode = z.infer<typeof ReadingModeSchema>;
+
+export const ReadingQuestionTypeSchema = z.enum([
+  "tfng",
+  "ynng",
+  "mcq",
+  "matching_headings",
+  "matching_info",
+  "summary_completion",
+  "short_answer",
+]);
+export type ReadingQuestionType = z.infer<typeof ReadingQuestionTypeSchema>;
+
+export const ReadingParagraphSchema = z.object({
+  label: z.string().min(1),
+  text: z.string().min(20),
+});
+export type ReadingParagraph = z.infer<typeof ReadingParagraphSchema>;
+
+export const ReadingPassageSchema = z.object({
+  passageNumber: z.number().int().min(1).max(3).default(1),
+  title: z.string().min(3),
+  subtitle: z.string().optional().default(""),
+  paragraphs: z.array(ReadingParagraphSchema).min(2),
+});
+export type ReadingPassage = z.infer<typeof ReadingPassageSchema>;
+
+export const ReadingQuestionSchema = z.object({
+  questionNumber: z.number().int().min(1),
+  passageNumber: z.number().int().min(1).max(3).default(1),
+  type: ReadingQuestionTypeSchema,
+  instruction: z.string().min(3),
+  prompt: z.string().min(3),
+  options: z.array(z.string()).optional().default([]),
+  wordLimit: z.number().int().min(1).max(5).nullable().optional().default(null),
+  correctAnswers: z.array(z.string().min(1)).min(1),
+  evidenceParagraph: z.string().optional().default(""),
+  evidenceQuote: z.string().optional().default(""),
+  explanation: z.string().min(3),
+});
+export type ReadingQuestion = z.infer<typeof ReadingQuestionSchema>;
+
+export const ReadingPassageBundleSchema = z.object({
+  theme: z.string().min(1),
+  passage: ReadingPassageSchema,
+  questions: z.array(ReadingQuestionSchema).min(3),
+});
+export type ReadingPassageBundle = z.infer<typeof ReadingPassageBundleSchema>;
+
+export const ReadingHighlightSchema = z.object({
+  id: z.string().min(1),
+  passageNumber: z.number().int().min(1).max(3),
+  paragraphLabel: z.string().min(1),
+  quote: z.string().min(1),
+  color: z.enum(["yellow", "green", "pink"]),
+});
+export type ReadingHighlight = z.infer<typeof ReadingHighlightSchema>;
+
+export interface ReadingPublicQuestion {
+  questionNumber: number;
+  passageNumber: number;
+  type: ReadingQuestionType;
+  instruction: string;
+  prompt: string;
+  options: string[];
+  wordLimit: number | null;
+}
+
+export interface ReadingTestPublic {
+  id: string;
+  mode: ReadingMode;
+  theme: string;
+  title: string;
+  isCustom: boolean;
+  totalQuestions: number;
+  passages: ReadingPassage[];
+  questions: ReadingPublicQuestion[];
+  createdAt: string;
+}
+
+export interface ReadingTestRecord extends ReadingTestPublic {
+  fullQuestions: ReadingQuestion[];
+}
+
+export interface ReadingGradedResult {
+  questionNumber: number;
+  passageNumber: number;
+  type: ReadingQuestionType;
+  prompt: string;
+  userAnswer: string;
+  correctAnswers: string[];
+  isCorrect: boolean;
+  wordLimitExceeded: boolean;
+  evidenceParagraph: string;
+  evidenceQuote: string;
+  explanation: string;
+}
+
+export interface ReadingTypeBreakdown {
+  type: ReadingQuestionType;
+  label: string;
+  correct: number;
+  total: number;
+  accuracyPct: number;
+}
+
+export interface ReadingAttemptSummary {
+  id: string;
+  testId: string;
+  rootAttemptId: string;
+  attemptNumber: number;
+  mode: ReadingMode;
+  theme: string;
+  title: string;
+  isCustom: boolean;
+  rawScore: number;
+  totalQuestions: number;
+  estimatedBand: number;
+  durationSeconds: number;
+  breakdown: ReadingTypeBreakdown[];
+  createdAt: string;
+}
+
+export interface ReadingAttemptDetail {
+  attempt: {
+    id: string;
+    testId: string;
+    rootAttemptId: string;
+    parentAttemptId: string | null;
+    attemptNumber: number;
+    answers: Record<string, string>;
+    highlights: ReadingHighlight[];
+    rawScore: number;
+    totalQuestions: number;
+    estimatedBand: number;
+    durationSeconds: number;
+    breakdown: ReadingTypeBreakdown[];
+    results: ReadingGradedResult[];
+    createdAt: string;
+  };
+  test: ReadingTestRecord;
+  attempts: Array<{
+    id: string;
+    attemptNumber: number;
+    rawScore: number;
+    totalQuestions: number;
+    estimatedBand: number;
+    createdAt: string;
+  }>;
+}

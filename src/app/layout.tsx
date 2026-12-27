@@ -15,9 +15,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "IELTS Academic Writing Studio",
+  title: "IELTS Academic Studio — Writing, Speaking & Reading",
   description:
-    "Personal IELTS Academic Writing practice with AI examiner band scoring, inline annotations, Band 8+ rewrites, and history tracking.",
+    "Personal IELTS Academic Writing, Speaking, and Reading practice with band scoring, inline feedback, audio replay, and history tracking.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

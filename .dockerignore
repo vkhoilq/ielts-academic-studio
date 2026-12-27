@@ -1,0 +1,12 @@
+node_modules
+.next
+.git
+data
+audio_test.wav
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+.DS_Store
+npm-debug.log*
+coverage

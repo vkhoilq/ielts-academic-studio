@@ -10,5 +10,5 @@ ielts.example.com {
         khoi $2a$14$REPLACE_WITH_CADDY_HASH_PASSWORD_OUTPUT
     }
 
-    reverse_proxy 127.0.0.1:3000
+    reverse_proxy 192.168.100.223:62001
 }

@@ -5,18 +5,28 @@ import path from "node:path";
 import test from "node:test";
 import { resolveAnnotations } from "./annotations.ts";
 import {
+  createReadingAttempt,
+  createReadingTest,
   createSpeakingSession,
   createSubmissionWithEvaluation,
   createTopic,
+  deleteReadingAttemptById,
   deleteSpeakingSessionById,
   deleteSubmissionById,
+  getReadingAttemptDetailById,
   getSpeakingSessionDetailById,
   getSubmissionDetailById,
+  listReadingAttempts,
   listSpeakingSessions,
   listSubmissions,
   saveSpeakingEvaluation,
   saveSpeakingTurn,
 } from "./db.ts";
+import {
+  calculateReadingBand,
+  gradeReadingSubmission,
+  parseCustomPassageParagraphs,
+} from "./reading.ts";
 import {
   analyzeSpokenMetrics,
   calculateOverallBand,
@@ -415,4 +425,180 @@ test("Deepgram provider detection and URL normalization handle defaults cleanly"
       else process.env[k] = v;
     }
   }
+});
+
+test("Academic Reading band table and deterministic grading handle aliases and word limits", () => {
+  assert.equal(calculateReadingBand(40, 40), 9.0);
+  assert.equal(calculateReadingBand(35, 40), 8.0);
+  assert.equal(calculateReadingBand(30, 40), 7.0);
+  assert.equal(calculateReadingBand(23, 40), 6.0);
+  assert.equal(calculateReadingBand(0, 40), 0);
+  // Scaled 10/13 -> 31/40 -> 7.0
+  assert.equal(calculateReadingBand(10, 13), 7.0);
+
+  const questions = [
+    {
+      questionNumber: 1,
+      passageNumber: 1,
+      type: "tfng" as const,
+      instruction: "TFNG",
+      prompt: "Claim 1",
+      options: ["TRUE", "FALSE", "NOT GIVEN"],
+      wordLimit: null,
+      correctAnswers: ["NOT GIVEN"],
+      evidenceParagraph: "",
+      evidenceQuote: "",
+      explanation: "Not mentioned.",
+    },
+    {
+      questionNumber: 2,
+      passageNumber: 1,
+      type: "matching_headings" as const,
+      instruction: "Headings",
+      prompt: "Paragraph B",
+      options: ["i. Early origins", "ii. Modern decline"],
+      wordLimit: null,
+      correctAnswers: ["ii. Modern decline"],
+      evidenceParagraph: "B",
+      evidenceQuote: "Decline started in 1990.",
+      explanation: "Matches ii.",
+    },
+    {
+      questionNumber: 3,
+      passageNumber: 1,
+      type: "summary_completion" as const,
+      instruction: "NO MORE THAN TWO WORDS",
+      prompt: "Rivers carry ____.",
+      options: [],
+      wordLimit: 2,
+      correctAnswers: ["rich sediment"],
+      evidenceParagraph: "A",
+      evidenceQuote: "Rivers carry rich sediment downstream.",
+      explanation: "Direct quote.",
+    },
+    {
+      questionNumber: 4,
+      passageNumber: 1,
+      type: "summary_completion" as const,
+      instruction: "NO MORE THAN TWO WORDS",
+      prompt: "Built in ____.",
+      options: [],
+      wordLimit: 2,
+      correctAnswers: ["stone"],
+      evidenceParagraph: "A",
+      evidenceQuote: "Built in stone.",
+      explanation: "Direct quote.",
+    },
+  ];
+
+  const graded = gradeReadingSubmission(questions, {
+    "1": "ng", // alias for NOT GIVEN
+    "2": "ii", // roman numeral prefix match
+    "3": "RICH SEDIMENT", // case-insensitive
+    "4": "very heavy stone", // exceeds wordLimit=2!
+  });
+
+  assert.equal(graded.rawScore, 3);
+  assert.equal(graded.totalQuestions, 4);
+  assert.equal(graded.results[0].isCorrect, true);
+  assert.equal(graded.results[1].isCorrect, true);
+  assert.equal(graded.results[2].isCorrect, true);
+  assert.equal(graded.results[3].isCorrect, false);
+  assert.equal(graded.results[3].wordLimitExceeded, true);
+});
+
+test("parseCustomPassageParagraphs and SQLite Reading CRUD roundtrip", () => {
+  const paragraphs = parseCustomPassageParagraphs(
+    "A. First paragraph has more than twenty characters easily.\n\nSecond paragraph also has enough characters to pass."
+  );
+  assert.equal(paragraphs.length, 2);
+  assert.equal(paragraphs[0].label, "A");
+  assert.equal(paragraphs[1].label, "B");
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ielts-reading-test-"));
+  process.env.SQLITE_DB_PATH = path.join(tempDir, "test.db");
+
+  const testRec = createReadingTest({
+    mode: "single",
+    theme: "Urban Design",
+    title: "Green Cities",
+    isCustom: true,
+    passages: [{ passageNumber: 1, title: "Green Cities", subtitle: "", paragraphs }],
+    questions: [
+      {
+        questionNumber: 1,
+        passageNumber: 1,
+        type: "tfng",
+        instruction: "TFNG",
+        prompt: "First paragraph exists.",
+        options: ["TRUE", "FALSE", "NOT GIVEN"],
+        wordLimit: null,
+        correctAnswers: ["TRUE"],
+        evidenceParagraph: "A",
+        evidenceQuote: "First paragraph has more than twenty characters easily.",
+        explanation: "Explicitly stated.",
+      },
+    ],
+  });
+
+  const { attemptId } = createReadingAttempt({
+    testId: testRec.id,
+    answers: { "1": "TRUE" },
+    highlights: [],
+    rawScore: 1,
+    totalQuestions: 1,
+    estimatedBand: 9.0,
+    breakdown: [
+      {
+        type: "tfng",
+        label: "True / False / Not Given",
+        correct: 1,
+        total: 1,
+        accuracyPct: 100,
+      },
+    ],
+    results: [
+      {
+        questionNumber: 1,
+        passageNumber: 1,
+        type: "tfng",
+        prompt: "First paragraph exists.",
+        userAnswer: "TRUE",
+        correctAnswers: ["TRUE"],
+        isCorrect: true,
+        wordLimitExceeded: false,
+        evidenceParagraph: "A",
+        evidenceQuote: "First paragraph has more than twenty characters easily.",
+        explanation: "Explicitly stated.",
+      },
+    ],
+    durationSeconds: 45,
+  });
+
+  const { attemptId: retakeId } = createReadingAttempt({
+    testId: testRec.id,
+    parentAttemptId: attemptId,
+    answers: { "1": "FALSE" },
+    highlights: [],
+    rawScore: 0,
+    totalQuestions: 1,
+    estimatedBand: 0,
+    breakdown: [],
+    results: [],
+    durationSeconds: 30,
+  });
+
+  const detail = getReadingAttemptDetailById(retakeId);
+  assert.ok(detail);
+  assert.equal(detail.attempt.attemptNumber, 2);
+  assert.equal(detail.attempts.length, 2);
+
+  const list = listReadingAttempts({ mode: "single" });
+  assert.equal(list.length, 2);
+
+  assert.equal(deleteReadingAttemptById(attemptId), true);
+  assert.equal(deleteReadingAttemptById(retakeId), true);
+  assert.equal(getReadingAttemptDetailById(retakeId), null);
+
+  fs.rmSync(tempDir, { recursive: true, force: true });
 });

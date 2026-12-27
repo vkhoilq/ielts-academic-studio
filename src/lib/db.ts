@@ -5,6 +5,15 @@ import path from "node:path";
 import type {
   EvaluationPayload,
   PronunciationBasis,
+  ReadingAttemptDetail,
+  ReadingAttemptSummary,
+  ReadingGradedResult,
+  ReadingHighlight,
+  ReadingMode,
+  ReadingPassage,
+  ReadingQuestion,
+  ReadingTestRecord,
+  ReadingTypeBreakdown,
   SpeakingCueCard,
   SpeakingEvaluationPayload,
   SpeakingMode,
@@ -129,6 +138,40 @@ function initSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_speaking_sessions_created_at ON speaking_sessions(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_speaking_sessions_root_id ON speaking_sessions(root_session_id);
     CREATE INDEX IF NOT EXISTS idx_speaking_turns_session_id ON speaking_turns(session_id, turn_index ASC);
+
+    CREATE TABLE IF NOT EXISTS reading_tests (
+      id TEXT PRIMARY KEY,
+      mode TEXT NOT NULL CHECK(mode IN ('full', 'single', 'drill')),
+      theme TEXT NOT NULL,
+      title TEXT NOT NULL,
+      is_custom INTEGER NOT NULL DEFAULT 0,
+      total_questions INTEGER NOT NULL,
+      passages_json TEXT NOT NULL,
+      questions_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS reading_attempts (
+      id TEXT PRIMARY KEY,
+      test_id TEXT NOT NULL REFERENCES reading_tests(id) ON DELETE CASCADE,
+      root_attempt_id TEXT NOT NULL,
+      parent_attempt_id TEXT REFERENCES reading_attempts(id) ON DELETE SET NULL,
+      attempt_number INTEGER NOT NULL DEFAULT 1,
+      answers_json TEXT NOT NULL,
+      highlights_json TEXT NOT NULL,
+      raw_score INTEGER NOT NULL,
+      total_questions INTEGER NOT NULL,
+      estimated_band REAL NOT NULL,
+      breakdown_json TEXT NOT NULL,
+      results_json TEXT NOT NULL,
+      duration_seconds INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reading_tests_created_at ON reading_tests(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_reading_attempts_created_at ON reading_attempts(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_reading_attempts_test_id ON reading_attempts(test_id);
+    CREATE INDEX IF NOT EXISTS idx_reading_attempts_root_id ON reading_attempts(root_attempt_id);
   `);
 }
 
@@ -1029,7 +1072,7 @@ export function deleteSpeakingSessionById(id: string): boolean {
     .run(id);
 
   if (result.changes > 0) {
-    const audioDir = path.join(getSpeakingAudioDir(), id);
+    const audioDir = path.join(/*turbopackIgnore: true*/ getSpeakingAudioDir(), id);
     try {
       fs.rmSync(audioDir, { recursive: true, force: true });
     } catch {
@@ -1038,4 +1081,361 @@ export function deleteSpeakingSessionById(id: string): boolean {
     return true;
   }
   return false;
+}
+
+// ==========================================
+// IELTS Academic Reading Database Helpers
+// ==========================================
+
+interface ReadingTestRow {
+  id: string;
+  mode: ReadingMode;
+  theme: string;
+  title: string;
+  is_custom: number;
+  total_questions: number;
+  passages_json: string;
+  questions_json: string;
+  created_at: string;
+}
+
+function mapReadingTestRow(row: ReadingTestRow): ReadingTestRecord {
+  const passages = JSON.parse(row.passages_json) as ReadingPassage[];
+  const fullQuestions = JSON.parse(row.questions_json) as ReadingQuestion[];
+  return {
+    id: row.id,
+    mode: row.mode,
+    theme: row.theme,
+    title: row.title,
+    isCustom: Boolean(row.is_custom),
+    totalQuestions: row.total_questions,
+    passages,
+    questions: fullQuestions.map((q) => ({
+      questionNumber: q.questionNumber,
+      passageNumber: q.passageNumber,
+      type: q.type,
+      instruction: q.instruction,
+      prompt: q.prompt,
+      options: q.options ?? [],
+      wordLimit: q.wordLimit ?? null,
+    })),
+    fullQuestions,
+    createdAt: row.created_at,
+  };
+}
+
+export function getRecentReadingThemes(limit = 10): string[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT theme FROM reading_tests ORDER BY created_at DESC LIMIT ?`
+    )
+    .all(limit) as Array<{ theme: string }>;
+  return rows.map((r) => r.theme);
+}
+
+export function createReadingTest(input: {
+  mode: ReadingMode;
+  theme: string;
+  title: string;
+  isCustom?: boolean;
+  passages: ReadingPassage[];
+  questions: ReadingQuestion[];
+}): ReadingTestRecord {
+  const db = getDb();
+  const id = crypto.randomUUID();
+  const createdAt = new Date().toISOString();
+
+  db.prepare(
+    `INSERT INTO reading_tests
+      (id, mode, theme, title, is_custom, total_questions, passages_json, questions_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    input.mode,
+    input.theme,
+    input.title,
+    input.isCustom ? 1 : 0,
+    input.questions.length,
+    JSON.stringify(input.passages),
+    JSON.stringify(input.questions),
+    createdAt
+  );
+
+  return getReadingTestById(id)!;
+}
+
+export function getReadingTestById(id: string): ReadingTestRecord | null {
+  const db = getDb();
+  const row = db
+    .prepare(`SELECT * FROM reading_tests WHERE id = ?`)
+    .get(id) as ReadingTestRow | undefined;
+  return row ? mapReadingTestRow(row) : null;
+}
+
+export function createReadingAttempt(input: {
+  testId: string;
+  parentAttemptId?: string | null;
+  answers: Record<string, string>;
+  highlights: ReadingHighlight[];
+  rawScore: number;
+  totalQuestions: number;
+  estimatedBand: number;
+  breakdown: ReadingTypeBreakdown[];
+  results: ReadingGradedResult[];
+  durationSeconds: number;
+}): { attemptId: string } {
+  const db = getDb();
+  const attemptId: string = crypto.randomUUID();
+  const createdAt = new Date().toISOString();
+
+  let rootAttemptId: string = attemptId;
+  let attemptNumber = 1;
+
+  if (input.parentAttemptId) {
+    const parent = db
+      .prepare(`SELECT root_attempt_id FROM reading_attempts WHERE id = ?`)
+      .get(input.parentAttemptId) as { root_attempt_id: string } | undefined;
+    if (parent) {
+      rootAttemptId = parent.root_attempt_id;
+    }
+  }
+
+  // Also count existing attempts on this testId if no parent was passed explicitly
+  const maxRow = db
+    .prepare(
+      `SELECT COALESCE(MAX(attempt_number), 0) AS max_attempt, MIN(root_attempt_id) AS existing_root
+       FROM reading_attempts WHERE test_id = ?`
+    )
+    .get(input.testId) as {
+    max_attempt: number;
+    existing_root: string | null;
+  };
+  if (maxRow.max_attempt > 0) {
+    attemptNumber = maxRow.max_attempt + 1;
+    if (!input.parentAttemptId && maxRow.existing_root) {
+      rootAttemptId = maxRow.existing_root;
+    }
+  }
+
+  db.prepare(
+    `INSERT INTO reading_attempts
+      (id, test_id, root_attempt_id, parent_attempt_id, attempt_number, answers_json, highlights_json, raw_score, total_questions, estimated_band, breakdown_json, results_json, duration_seconds, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    attemptId,
+    input.testId,
+    rootAttemptId,
+    input.parentAttemptId ?? null,
+    attemptNumber,
+    JSON.stringify(input.answers),
+    JSON.stringify(input.highlights),
+    input.rawScore,
+    input.totalQuestions,
+    input.estimatedBand,
+    JSON.stringify(input.breakdown),
+    JSON.stringify(input.results),
+    input.durationSeconds,
+    createdAt
+  );
+
+  return { attemptId };
+}
+
+export function listReadingAttempts(filters?: {
+  mode?: ReadingMode | "all";
+  search?: string;
+  limit?: number;
+}): ReadingAttemptSummary[] {
+  const db = getDb();
+  const conditions: string[] = [];
+  const params: Array<string | number> = [];
+
+  if (filters?.mode && filters.mode !== "all") {
+    conditions.push("t.mode = ?");
+    params.push(filters.mode);
+  }
+
+  if (filters?.search && filters.search.trim()) {
+    const q = `%${filters.search.trim()}%`;
+    conditions.push("(t.title LIKE ? OR t.theme LIKE ?)");
+    params.push(q, q);
+  }
+
+  const whereClause =
+    conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const limit = filters?.limit ?? 100;
+  params.push(limit);
+
+  const rows = db
+    .prepare(
+      `SELECT
+        a.id,
+        a.test_id,
+        a.root_attempt_id,
+        a.attempt_number,
+        a.raw_score,
+        a.total_questions,
+        a.estimated_band,
+        a.breakdown_json,
+        a.duration_seconds,
+        a.created_at,
+        t.mode,
+        t.theme,
+        t.title,
+        t.is_custom
+       FROM reading_attempts a
+       JOIN reading_tests t ON t.id = a.test_id
+       ${whereClause}
+       ORDER BY a.created_at DESC
+       LIMIT ?`
+    )
+    .all(...params) as Array<{
+    id: string;
+    test_id: string;
+    root_attempt_id: string;
+    attempt_number: number;
+    raw_score: number;
+    total_questions: number;
+    estimated_band: number;
+    breakdown_json: string;
+    duration_seconds: number;
+    created_at: string;
+    mode: ReadingMode;
+    theme: string;
+    title: string;
+    is_custom: number;
+  }>;
+
+  return rows.map((r) => ({
+    id: r.id,
+    testId: r.test_id,
+    rootAttemptId: r.root_attempt_id,
+    attemptNumber: r.attempt_number,
+    mode: r.mode,
+    theme: r.theme,
+    title: r.title,
+    isCustom: Boolean(r.is_custom),
+    rawScore: r.raw_score,
+    totalQuestions: r.total_questions,
+    estimatedBand: r.estimated_band,
+    durationSeconds: r.duration_seconds,
+    breakdown: JSON.parse(r.breakdown_json) as ReadingTypeBreakdown[],
+    createdAt: r.created_at,
+  }));
+}
+
+export function getReadingAttemptDetailById(
+  id: string
+): ReadingAttemptDetail | null {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT
+        a.*,
+        t.id AS t_id,
+        t.mode AS t_mode,
+        t.theme AS t_theme,
+        t.title AS t_title,
+        t.is_custom AS t_is_custom,
+        t.total_questions AS t_total_questions,
+        t.passages_json AS t_passages_json,
+        t.questions_json AS t_questions_json,
+        t.created_at AS t_created_at
+       FROM reading_attempts a
+       JOIN reading_tests t ON t.id = a.test_id
+       WHERE a.id = ?`
+    )
+    .get(id) as
+    | ({
+        id: string;
+        test_id: string;
+        root_attempt_id: string;
+        parent_attempt_id: string | null;
+        attempt_number: number;
+        answers_json: string;
+        highlights_json: string;
+        raw_score: number;
+        total_questions: number;
+        estimated_band: number;
+        breakdown_json: string;
+        results_json: string;
+        duration_seconds: number;
+        created_at: string;
+      } & {
+        t_id: string;
+        t_mode: ReadingMode;
+        t_theme: string;
+        t_title: string;
+        t_is_custom: number;
+        t_total_questions: number;
+        t_passages_json: string;
+        t_questions_json: string;
+        t_created_at: string;
+      })
+    | undefined;
+
+  if (!row) return null;
+
+  const attemptRows = db
+    .prepare(
+      `SELECT id, attempt_number, raw_score, total_questions, estimated_band, created_at
+       FROM reading_attempts
+       WHERE test_id = ?
+       ORDER BY attempt_number ASC`
+    )
+    .all(row.test_id) as Array<{
+    id: string;
+    attempt_number: number;
+    raw_score: number;
+    total_questions: number;
+    estimated_band: number;
+    created_at: string;
+  }>;
+
+  const test = mapReadingTestRow({
+    id: row.t_id,
+    mode: row.t_mode,
+    theme: row.t_theme,
+    title: row.t_title,
+    is_custom: row.t_is_custom,
+    total_questions: row.t_total_questions,
+    passages_json: row.t_passages_json,
+    questions_json: row.t_questions_json,
+    created_at: row.t_created_at,
+  });
+
+  return {
+    attempt: {
+      id: row.id,
+      testId: row.test_id,
+      rootAttemptId: row.root_attempt_id,
+      parentAttemptId: row.parent_attempt_id,
+      attemptNumber: row.attempt_number,
+      answers: JSON.parse(row.answers_json) as Record<string, string>,
+      highlights: JSON.parse(row.highlights_json) as ReadingHighlight[],
+      rawScore: row.raw_score,
+      totalQuestions: row.total_questions,
+      estimatedBand: row.estimated_band,
+      durationSeconds: row.duration_seconds,
+      breakdown: JSON.parse(row.breakdown_json) as ReadingTypeBreakdown[],
+      results: JSON.parse(row.results_json) as ReadingGradedResult[],
+      createdAt: row.created_at,
+    },
+    test,
+    attempts: attemptRows.map((a) => ({
+      id: a.id,
+      attemptNumber: a.attempt_number,
+      rawScore: a.raw_score,
+      totalQuestions: a.total_questions,
+      estimatedBand: a.estimated_band,
+      createdAt: a.created_at,
+    })),
+  };
+}
+
+export function deleteReadingAttemptById(id: string): boolean {
+  const db = getDb();
+  const res = db.prepare(`DELETE FROM reading_attempts WHERE id = ?`).run(id);
+  return res.changes > 0;
 }

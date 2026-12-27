@@ -1,0 +1,27 @@
+services:
+  ielts-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ielts-academic-studio
+    restart: unless-stopped
+    ports:
+      # Bind strictly to localhost so external traffic must pass through Caddy basic_auth
+      - "127.0.0.1:${APP_PORT:-62001}:3000"
+    env_file:
+      - .env.local
+    environment:
+      NODE_ENV: production
+      SQLITE_DB_PATH: /app/data/ielts.db
+      SPEAKING_AUDIO_DIR: /app/data/audio
+    volumes:
+      # Named volume avoids host UID/GID permission issues for SQLite & audio files
+      - ielts_data:/app/data
+      # Or use a host bind mount (ensure UID 1001 owns ./data on Linux):
+      # - ./data:/app/data
+    extra_hosts:
+      # Allows reaching OpenAI-compatible services running on the host machine
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  ielts_data:

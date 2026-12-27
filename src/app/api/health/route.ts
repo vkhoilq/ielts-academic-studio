@@ -1,8 +1,9 @@
-import { NextResponse } from "next/server";
+import { NextResponse, connection } from "next/server";
 import { getDb } from "@/lib/db";
 import { getLlmConfigSummary } from "@/lib/llm";
 
 export async function GET() {
+  await connection();
   try {
     const db = getDb();
     db.prepare("SELECT 1").get();

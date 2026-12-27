@@ -296,7 +296,7 @@ export function FeedbackView({ detail }: { detail: SubmissionDetail }) {
             Export .md
           </button>
           <Link
-            href={`/?reviseFrom=${submission.id}`}
+            href={`/writing?reviseFrom=${submission.id}`}
             className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
           >
             <PenLine className="h-3.5 w-3.5" />
