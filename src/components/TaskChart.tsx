@@ -54,7 +54,7 @@ function BarOrLineChart({ spec }: { spec: Task1ChartSpec }) {
     <div className="w-full overflow-x-auto">
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-auto min-w-[440px]"
+        className="w-full h-auto min-w-[340px] sm:min-w-[440px]"
         role="img"
         aria-label={spec.title}
       >

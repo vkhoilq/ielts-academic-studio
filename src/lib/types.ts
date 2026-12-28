@@ -472,3 +472,120 @@ export interface ReadingAttemptDetail {
     createdAt: string;
   }>;
 }
+
+// ==========================================
+// Speaking Read-Aloud (Newspaper Shadowing)
+// ==========================================
+
+export type ReadAloudWordStatus =
+  | "matched"
+  | "substituted"
+  | "missed"
+  | "extra";
+
+export interface ReadAloudWordToken {
+  id: string;
+  expectedIndex: number | null;
+  paragraphIndex: number | null;
+  expectedDisplay: string;
+  status: ReadAloudWordStatus;
+  heardWord?: string;
+}
+
+export interface ReadAloudWordAlignment {
+  totalWordCount: number;
+  evaluatedUpToIndex: number; // 1-based count of reference words evaluated
+  matchedCount: number;
+  substitutedCount: number;
+  missedCount: number;
+  extraCount: number;
+  accuracyPercent: number;
+  tokens: ReadAloudWordToken[];
+}
+
+export const ReadAloudPronunciationIssueSchema = z.object({
+  expectedWord: z.string().min(1),
+  heardOrObserved: z.string().min(1),
+  issueType: z.enum([
+    "mispronunciation",
+    "word_stress",
+    "ending_sound",
+    "intonation",
+    "pacing",
+    "skipped_or_inserted",
+  ]),
+  phoneticTip: z.string().min(1),
+  practiceSentence: z.string().min(1),
+});
+export type ReadAloudPronunciationIssue = z.infer<
+  typeof ReadAloudPronunciationIssueSchema
+>;
+
+export const ReadAloudIntonationFeedbackSchema = z.object({
+  summary: z.string().min(1),
+  pausingAndChunking: z.string().min(1),
+  pitchAndEmphasis: z.string().min(1),
+  strengths: z.array(z.string()).default([]),
+  weaknesses: z.array(z.string()).default([]),
+});
+export type ReadAloudIntonationFeedback = z.infer<
+  typeof ReadAloudIntonationFeedbackSchema
+>;
+
+export const ReadAloudEvaluationPayloadSchema = z.object({
+  overallScore: z.number().min(0).max(100),
+  estimatedPronunciationBand: z.number().min(0).max(9),
+  intonationScore: z.number().min(0).max(100),
+  stressAndRhythmScore: z.number().min(0).max(100),
+  clarityAndArticulationScore: z.number().min(0).max(100),
+  overview: z.string().min(1),
+  intonationFeedback: ReadAloudIntonationFeedbackSchema,
+  pronunciationIssues: z.array(ReadAloudPronunciationIssueSchema).default([]),
+  pacingNote: z.string().min(1),
+  practiceDrills: z.array(z.string()).min(1).max(6),
+});
+export type ReadAloudEvaluationPayload = z.infer<
+  typeof ReadAloudEvaluationPayloadSchema
+>;
+
+export interface ReadAloudAttemptSummary {
+  id: string;
+  title: string;
+  sourceUrl: string | null;
+  sourceDomain: string;
+  evaluatedWordCount: number;
+  totalWordCount: number;
+  durationSeconds: number;
+  wpm: number;
+  accuracyPercent: number;
+  overallScore: number;
+  pronunciationBand: number;
+  evaluationBasis: PronunciationBasis;
+  modelName: string;
+  createdAt: string;
+}
+
+export interface ReadAloudAttemptDetail {
+  attempt: {
+    id: string;
+    title: string;
+    sourceUrl: string | null;
+    sourceDomain: string;
+    articleText: string;
+    paragraphs: string[];
+    evaluatedWordCount: number;
+    totalWordCount: number;
+    transcriptText: string;
+    audioPath: string | null;
+    durationSeconds: number;
+    wpm: number;
+    accuracyPercent: number;
+    overallScore: number;
+    pronunciationBand: number;
+    evaluationBasis: PronunciationBasis;
+    modelName: string;
+    alignment: ReadAloudWordAlignment;
+    evaluation: ReadAloudEvaluationPayload;
+    createdAt: string;
+  };
+}

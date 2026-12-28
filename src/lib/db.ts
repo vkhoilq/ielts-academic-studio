@@ -5,6 +5,10 @@ import path from "node:path";
 import type {
   EvaluationPayload,
   PronunciationBasis,
+  ReadAloudAttemptDetail,
+  ReadAloudAttemptSummary,
+  ReadAloudEvaluationPayload,
+  ReadAloudWordAlignment,
   ReadingAttemptDetail,
   ReadingAttemptSummary,
   ReadingGradedResult,
@@ -172,6 +176,31 @@ function initSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_reading_attempts_created_at ON reading_attempts(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_reading_attempts_test_id ON reading_attempts(test_id);
     CREATE INDEX IF NOT EXISTS idx_reading_attempts_root_id ON reading_attempts(root_attempt_id);
+
+    CREATE TABLE IF NOT EXISTS read_aloud_attempts (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      source_url TEXT,
+      source_domain TEXT NOT NULL DEFAULT '',
+      article_text TEXT NOT NULL,
+      paragraphs_json TEXT NOT NULL,
+      evaluated_word_count INTEGER NOT NULL DEFAULT 0,
+      total_word_count INTEGER NOT NULL DEFAULT 0,
+      transcript_text TEXT NOT NULL,
+      audio_path TEXT,
+      duration_seconds INTEGER NOT NULL DEFAULT 0,
+      wpm REAL NOT NULL DEFAULT 0,
+      accuracy_percent REAL NOT NULL DEFAULT 0,
+      overall_score INTEGER NOT NULL DEFAULT 0,
+      pronunciation_band REAL NOT NULL DEFAULT 0,
+      evaluation_basis TEXT NOT NULL CHECK(evaluation_basis IN ('audio_model', 'transcript_inferred')),
+      model_name TEXT NOT NULL,
+      alignment_json TEXT NOT NULL,
+      evaluation_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_read_aloud_attempts_created_at ON read_aloud_attempts(created_at DESC);
   `);
 }
 
@@ -1438,4 +1467,254 @@ export function deleteReadingAttemptById(id: string): boolean {
   const db = getDb();
   const res = db.prepare(`DELETE FROM reading_attempts WHERE id = ?`).run(id);
   return res.changes > 0;
+}
+
+// ==========================================
+// Speaking Read-Aloud Database Helpers
+// ==========================================
+
+export function createReadAloudAttempt(input: {
+  id?: string;
+  title: string;
+  sourceUrl: string | null;
+  sourceDomain: string;
+  articleText: string;
+  paragraphs: string[];
+  evaluatedWordCount: number;
+  totalWordCount: number;
+  transcriptText: string;
+  audioPath: string | null;
+  durationSeconds: number;
+  wpm: number;
+  accuracyPercent: number;
+  overallScore: number;
+  pronunciationBand: number;
+  evaluationBasis: PronunciationBasis;
+  modelName: string;
+  alignment: ReadAloudWordAlignment;
+  evaluation: ReadAloudEvaluationPayload;
+}): { id: string } {
+  const db = getDb();
+  const id = input.id || crypto.randomUUID();
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `
+    INSERT INTO read_aloud_attempts (
+      id, title, source_url, source_domain, article_text, paragraphs_json,
+      evaluated_word_count, total_word_count, transcript_text, audio_path,
+      duration_seconds, wpm, accuracy_percent, overall_score, pronunciation_band,
+      evaluation_basis, model_name, alignment_json, evaluation_json, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `
+  ).run(
+    id,
+    input.title,
+    input.sourceUrl,
+    input.sourceDomain,
+    input.articleText,
+    JSON.stringify(input.paragraphs),
+    input.evaluatedWordCount,
+    input.totalWordCount,
+    input.transcriptText,
+    input.audioPath,
+    input.durationSeconds,
+    input.wpm,
+    input.accuracyPercent,
+    input.overallScore,
+    input.pronunciationBand,
+    input.evaluationBasis,
+    input.modelName,
+    JSON.stringify(input.alignment),
+    JSON.stringify(input.evaluation),
+    now
+  );
+
+  return { id };
+}
+
+export function listReadAloudAttempts(filters?: {
+  search?: string;
+  limit?: number;
+}): {
+  attempts: ReadAloudAttemptSummary[];
+  stats: {
+    totalAttempts: number;
+    averageBand: number | null;
+    averageAccuracy: number | null;
+  };
+} {
+  const db = getDb();
+  const conditions: string[] = [];
+  const params: Array<string | number> = [];
+
+  if (filters?.search && filters.search.trim()) {
+    conditions.push(
+      `(title LIKE ? OR source_domain LIKE ? OR article_text LIKE ?)`
+    );
+    const term = `%${filters.search.trim()}%`;
+    params.push(term, term, term);
+  }
+
+  const whereClause =
+    conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const limit = filters?.limit ?? 100;
+
+  const rows = db
+    .prepare(
+      `
+      SELECT
+        id, title, source_url, source_domain, evaluated_word_count,
+        total_word_count, duration_seconds, wpm, accuracy_percent,
+        overall_score, pronunciation_band, evaluation_basis, model_name, created_at
+      FROM read_aloud_attempts
+      ${whereClause}
+      ORDER BY created_at DESC
+      LIMIT ?
+      `
+    )
+    .all(...params, limit) as Array<{
+    id: string;
+    title: string;
+    source_url: string | null;
+    source_domain: string;
+    evaluated_word_count: number;
+    total_word_count: number;
+    duration_seconds: number;
+    wpm: number;
+    accuracy_percent: number;
+    overall_score: number;
+    pronunciation_band: number;
+    evaluation_basis: PronunciationBasis;
+    model_name: string;
+    created_at: string;
+  }>;
+
+  const statsRow = db
+    .prepare(
+      `
+      SELECT
+        COUNT(*) as total_attempts,
+        AVG(pronunciation_band) as avg_band,
+        AVG(accuracy_percent) as avg_accuracy
+      FROM read_aloud_attempts
+      `
+    )
+    .get() as {
+    total_attempts: number;
+    avg_band: number | null;
+    avg_accuracy: number | null;
+  };
+
+  return {
+    attempts: rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      sourceUrl: r.source_url,
+      sourceDomain: r.source_domain,
+      evaluatedWordCount: r.evaluated_word_count,
+      totalWordCount: r.total_word_count,
+      durationSeconds: r.duration_seconds,
+      wpm: r.wpm,
+      accuracyPercent: r.accuracy_percent,
+      overallScore: r.overall_score,
+      pronunciationBand: r.pronunciation_band,
+      evaluationBasis: r.evaluation_basis,
+      modelName: r.model_name,
+      createdAt: r.created_at,
+    })),
+    stats: {
+      totalAttempts: statsRow.total_attempts ?? 0,
+      averageBand:
+        statsRow.avg_band !== null
+          ? Math.round(statsRow.avg_band * 10) / 10
+          : null,
+      averageAccuracy:
+        statsRow.avg_accuracy !== null
+          ? Math.round(statsRow.avg_accuracy * 10) / 10
+          : null,
+    },
+  };
+}
+
+export function getReadAloudAttemptById(
+  id: string
+): ReadAloudAttemptDetail | null {
+  const db = getDb();
+  const row = db
+    .prepare(`SELECT * FROM read_aloud_attempts WHERE id = ?`)
+    .get(id) as
+    | {
+        id: string;
+        title: string;
+        source_url: string | null;
+        source_domain: string;
+        article_text: string;
+        paragraphs_json: string;
+        evaluated_word_count: number;
+        total_word_count: number;
+        transcript_text: string;
+        audio_path: string | null;
+        duration_seconds: number;
+        wpm: number;
+        accuracy_percent: number;
+        overall_score: number;
+        pronunciation_band: number;
+        evaluation_basis: PronunciationBasis;
+        model_name: string;
+        alignment_json: string;
+        evaluation_json: string;
+        created_at: string;
+      }
+    | undefined;
+
+  if (!row) return null;
+
+  return {
+    attempt: {
+      id: row.id,
+      title: row.title,
+      sourceUrl: row.source_url,
+      sourceDomain: row.source_domain,
+      articleText: row.article_text,
+      paragraphs: JSON.parse(row.paragraphs_json) as string[],
+      evaluatedWordCount: row.evaluated_word_count,
+      totalWordCount: row.total_word_count,
+      transcriptText: row.transcript_text,
+      audioPath: row.audio_path,
+      durationSeconds: row.duration_seconds,
+      wpm: row.wpm,
+      accuracyPercent: row.accuracy_percent,
+      overallScore: row.overall_score,
+      pronunciationBand: row.pronunciation_band,
+      evaluationBasis: row.evaluation_basis,
+      modelName: row.model_name,
+      alignment: JSON.parse(row.alignment_json) as ReadAloudWordAlignment,
+      evaluation: JSON.parse(row.evaluation_json) as ReadAloudEvaluationPayload,
+      createdAt: row.created_at,
+    },
+  };
+}
+
+export function deleteReadAloudAttemptById(id: string): boolean {
+  const db = getDb();
+  const existing = db
+    .prepare(`SELECT audio_path FROM read_aloud_attempts WHERE id = ?`)
+    .get(id) as { audio_path: string | null } | undefined;
+
+  const res = db
+    .prepare(`DELETE FROM read_aloud_attempts WHERE id = ?`)
+    .run(id);
+
+  if (res.changes > 0) {
+    if (existing?.audio_path) {
+      try {
+        fs.rmSync(existing.audio_path, { force: true });
+      } catch {
+        // Ignore file deletion failures
+      }
+    }
+    return true;
+  }
+  return false;
 }

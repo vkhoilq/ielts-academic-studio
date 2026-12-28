@@ -54,11 +54,16 @@ export function ReadingWorkspace() {
 
   const [test, setTest] = useState<ReadingTestPublic | null>(null);
   const [activePassageNum, setActivePassageNum] = useState<number>(1);
+  const [mobilePane, setMobilePane] = useState<"passage" | "questions">("passage");
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [flagged, setFlagged] = useState<Record<string, boolean>>({});
   const [highlights, setHighlights] = useState<ReadingHighlight[]>([]);
   const [highlightColor, setHighlightColor] =
     useState<ReadingHighlight["color"]>("yellow");
+  const [pendingSelection, setPendingSelection] = useState<{
+    paragraphLabel: string;
+    quote: string;
+  } | null>(null);
 
   // Timer
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
@@ -121,6 +126,33 @@ export function ReadingWorkspace() {
     }, 1000);
     return () => clearInterval(t);
   }, [timerRunning]);
+
+  // Track text selections on touch devices so mobile users can tap "Highlight"
+  useEffect(() => {
+    const onSelectionChange = () => {
+      const sel = window.getSelection();
+      const quote = sel?.toString().trim() ?? "";
+      if (!quote || quote.length < 2 || !sel?.anchorNode) {
+        setPendingSelection(null);
+        return;
+      }
+      const el =
+        sel.anchorNode instanceof Element
+          ? sel.anchorNode
+          : sel.anchorNode.parentElement;
+      const paraEl = el?.closest("[data-para-label]");
+      const label = paraEl?.getAttribute("data-para-label");
+      if (label) {
+        setPendingSelection({ paragraphLabel: label, quote });
+      } else {
+        setPendingSelection(null);
+      }
+    };
+    document.addEventListener("selectionchange", onSelectionChange);
+    return () => {
+      document.removeEventListener("selectionchange", onSelectionChange);
+    };
+  }, []);
 
   const targetSeconds = useMemo(() => {
     const activeMode = test?.mode ?? mode;
@@ -243,11 +275,7 @@ export function ReadingWorkspace() {
     }
   }
 
-  function handleHighlightSelection(paragraphLabel: string) {
-    const sel = window.getSelection();
-    const quote = sel?.toString().trim() ?? "";
-    if (!quote || quote.length < 2) return;
-
+  function applyHighlight(paragraphLabel: string, quote: string) {
     setHighlights((prev) => [
       ...prev,
       {
@@ -258,7 +286,15 @@ export function ReadingWorkspace() {
         color: highlightColor,
       },
     ]);
-    sel?.removeAllRanges();
+    setPendingSelection(null);
+    window.getSelection()?.removeAllRanges();
+  }
+
+  function handleHighlightSelection(paragraphLabel: string) {
+    const sel = window.getSelection();
+    const quote = sel?.toString().trim() ?? "";
+    if (!quote || quote.length < 2) return;
+    applyHighlight(paragraphLabel, quote);
   }
 
   function removeHighlight(id: string) {
@@ -266,20 +302,16 @@ export function ReadingWorkspace() {
   }
 
   function jumpToQuestion(q: ReadingPublicQuestion) {
+    setMobilePane("questions");
     if (q.passageNumber !== activePassageNum) {
       setActivePassageNum(q.passageNumber);
-      setTimeout(() => {
-        questionRefs.current[q.questionNumber]?.scrollIntoView({
-          behavior: "smooth",
-          block: "center",
-        });
-      }, 60);
-    } else {
+    }
+    setTimeout(() => {
       questionRefs.current[q.questionNumber]?.scrollIntoView({
         behavior: "smooth",
         block: "center",
       });
-    }
+    }, 60);
   }
 
   const activePassage = useMemo(
@@ -334,8 +366,8 @@ export function ReadingWorkspace() {
       {/* Control Bar */}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
+            <div className="flex flex-wrap sm:inline-flex gap-1 rounded-xl bg-slate-100 p-1 w-full sm:w-auto">
               {(
                 [
                   { id: "single", label: "Single Passage (20m)" },
@@ -347,7 +379,7 @@ export function ReadingWorkspace() {
                   key={m.id}
                   type="button"
                   onClick={() => setMode(m.id)}
-                  className={`rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors ${
+                  className={`flex-1 sm:flex-none rounded-lg px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors text-center ${
                     mode === m.id
                       ? "bg-white text-slate-900 shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
@@ -365,7 +397,7 @@ export function ReadingWorkspace() {
                   setDrillType(e.target.value as ReadingQuestionType)
                 }
                 aria-label="Question type drill"
-                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
+                className="w-full sm:w-auto rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
               >
                 {(
                   Object.entries(READING_QUESTION_TYPE_LABELS) as Array<
@@ -383,7 +415,7 @@ export function ReadingWorkspace() {
               value={theme}
               onChange={(e) => setTheme(e.target.value)}
               aria-label="Reading theme"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
+              className="w-full sm:w-auto rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
             >
               <option value="">Any theme</option>
               {READING_THEMES.map((t) => (
@@ -501,15 +533,15 @@ export function ReadingWorkspace() {
               />
             </div>
 
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <input
                 type="text"
                 value={customTheme}
                 onChange={(e) => setCustomTheme(e.target.value)}
                 placeholder="Theme tag (optional)"
-                className="w-56 rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
+                className="w-full sm:w-56 rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
               />
-              <div className="flex gap-2">
+              <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowCustomForm(false)}
@@ -640,16 +672,60 @@ export function ReadingWorkspace() {
             </div>
           </div>
 
+          {/* Mobile Passage / Questions Switcher */}
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-200/80 p-1 lg:hidden sticky top-[98px] z-20 backdrop-blur">
+            <button
+              type="button"
+              onClick={() => setMobilePane("passage")}
+              className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                mobilePane === "passage"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-600"
+              }`}
+            >
+              Passage {activePassage.passageNumber}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobilePane("questions")}
+              className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                mobilePane === "questions"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-600"
+              }`}
+            >
+              Questions ({answeredCount}/{test.totalQuestions})
+            </button>
+          </div>
+
           {/* Split-Screen Passage + Questions */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Left: Passage */}
-            <div className="lg:col-span-6 rounded-2xl border border-slate-200 bg-white shadow-xs flex flex-col max-h-[72vh]">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-5 py-3">
+            <div
+              className={`${
+                mobilePane === "passage" ? "flex" : "hidden lg:flex"
+              } lg:col-span-6 rounded-2xl border border-slate-200 bg-white shadow-xs flex-col lg:max-h-[72vh]`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-4 sm:px-5 py-3">
                 <div className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                   <Highlighter className="h-3.5 w-3.5 text-amber-600" />
-                  Select text to highlight
+                  <span>Select text to highlight</span>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {pendingSelection ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        applyHighlight(
+                          pendingSelection.paragraphLabel,
+                          pendingSelection.quote
+                        )
+                      }
+                      className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs hover:bg-amber-700"
+                    >
+                      Highlight Selection
+                    </button>
+                  ) : null}
                   {(["yellow", "green", "pink"] as const).map((color) => (
                     <button
                       key={color}
@@ -744,6 +820,7 @@ export function ReadingWorkspace() {
                     return (
                       <div
                         key={para.label}
+                        data-para-label={para.label}
                         onMouseUp={() => handleHighlightSelection(para.label)}
                         className="flex gap-3 text-[15px] leading-7 text-slate-800"
                       >
@@ -777,8 +854,12 @@ export function ReadingWorkspace() {
             </div>
 
             {/* Right: Questions */}
-            <div className="lg:col-span-6 rounded-2xl border border-slate-200 bg-white shadow-xs flex flex-col max-h-[72vh]">
-              <div className="border-b border-slate-200 bg-slate-50/70 px-5 py-3 flex items-center justify-between">
+            <div
+              className={`${
+                mobilePane === "questions" ? "flex" : "hidden lg:flex"
+              } lg:col-span-6 rounded-2xl border border-slate-200 bg-white shadow-xs flex-col lg:max-h-[72vh]`}
+            >
+              <div className="border-b border-slate-200 bg-slate-50/70 px-4 sm:px-5 py-3 flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-600">
                   Passage {activePassage.passageNumber} Questions (
                   {activeQuestions[0]?.questionNumber ?? 1}–

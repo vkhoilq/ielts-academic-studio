@@ -501,13 +501,13 @@ export function AudioRecorder({
         </div>
 
         {/* Mic Selector + Live Volume Meter */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
           {devices.length > 0 && !recording ? (
             <select
               value={selectedDeviceId}
               onChange={(e) => setSelectedDeviceId(e.target.value)}
               aria-label="Microphone input device"
-              className="max-w-[180px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600 focus:border-indigo-500 focus:outline-none"
+              className="w-full sm:w-auto sm:max-w-[180px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600 focus:border-indigo-500 focus:outline-none"
             >
               <option value="">Default Mic</option>
               {devices.map((d, idx) => (
@@ -518,7 +518,7 @@ export function AudioRecorder({
             </select>
           ) : null}
 
-          <div className="flex items-center gap-2 min-w-[110px]">
+          <div className="flex flex-1 sm:flex-initial items-center gap-2 min-w-[110px]">
             <Volume2 className="h-4 w-4 text-slate-400" />
             <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200">
               <div

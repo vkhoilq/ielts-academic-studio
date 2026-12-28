@@ -5,23 +5,33 @@ import path from "node:path";
 import test from "node:test";
 import { resolveAnnotations } from "./annotations.ts";
 import {
+  createReadAloudAttempt,
   createReadingAttempt,
   createReadingTest,
   createSpeakingSession,
   createSubmissionWithEvaluation,
   createTopic,
+  deleteReadAloudAttemptById,
   deleteReadingAttemptById,
   deleteSpeakingSessionById,
   deleteSubmissionById,
+  getReadAloudAttemptById,
   getReadingAttemptDetailById,
   getSpeakingSessionDetailById,
   getSubmissionDetailById,
+  listReadAloudAttempts,
   listReadingAttempts,
   listSpeakingSessions,
   listSubmissions,
   saveSpeakingEvaluation,
   saveSpeakingTurn,
 } from "./db.ts";
+import {
+  advanceKaraokeCursor,
+  alignSpokenToArticlePrefix,
+  extractArticleFromHtml,
+  isPrivateIpAddress,
+} from "./read-aloud.ts";
 import {
   calculateReadingBand,
   gradeReadingSubmission,
@@ -599,6 +609,139 @@ test("parseCustomPassageParagraphs and SQLite Reading CRUD roundtrip", () => {
   assert.equal(deleteReadingAttemptById(attemptId), true);
   assert.equal(deleteReadingAttemptById(retakeId), true);
   assert.equal(getReadingAttemptDetailById(retakeId), null);
+
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+test("extractArticleFromHtml strips noise and filters private SSRF IPs", () => {
+  assert.equal(isPrivateIpAddress("127.0.0.1"), true);
+  assert.equal(isPrivateIpAddress("192.168.100.223"), true);
+  assert.equal(isPrivateIpAddress("10.0.0.1"), true);
+  assert.equal(isPrivateIpAddress("::1"), true);
+  assert.equal(isPrivateIpAddress("8.8.8.8"), false);
+
+  const sampleHtml = `
+    <html>
+      <head><title>Ignored Title</title></head>
+      <body>
+        <nav><p>Home Politics World Sports Subscribe today for unlimited access.</p></nav>
+        <article>
+          <h1>Urban Forests Cool Busy Streets</h1>
+          <p>Municipal planners are planting drought-tolerant native trees across commuter corridors to lower summer pavement temperatures.</p>
+          <p>Early trials demonstrate measurable reductions in afternoon cooling electricity demand.</p>
+          <p>All rights reserved. Cookie policy settings apply.</p>
+        </article>
+        <script>console.log("ignore me");</script>
+      </body>
+    </html>
+  `;
+
+  const extracted = extractArticleFromHtml(sampleHtml);
+  assert.equal(extracted.title, "Urban Forests Cool Busy Streets");
+  assert.equal(extracted.paragraphs.length, 2);
+  assert.ok(extracted.paragraphs[0].includes("drought-tolerant native trees"));
+  assert.ok(extracted.wordCount > 15);
+});
+
+test("advanceKaraokeCursor and alignSpokenToArticlePrefix support early cutoff and accuracy diffing", () => {
+  const article =
+    "Global cities are investing in coastal defenses to protect neighborhoods from rising tides. Many engineers favor restoring wetlands alongside concrete seawalls.";
+  const norm = [
+    "global",
+    "cities",
+    "are",
+    "investing",
+    "in",
+    "coastal",
+    "defenses",
+    "to",
+    "protect",
+    "neighborhoods",
+  ];
+
+  const nextCursor = advanceKaraokeCursor(norm, 0, "global cities are costal");
+  assert.equal(nextCursor, 3); // Stops after "are" when "coastal" -> "costal"
+
+  const afterMatch = advanceKaraokeCursor(norm, nextCursor, "defenses to protect");
+  assert.equal(afterMatch, 9);
+
+  // Simulate reader stopping after sentence 1 ("rising tides.") with one misread word ("custom" vs "coastal")
+  const transcript =
+    "Global cities are investing in custom defenses to protect neighborhoods from rising tides.";
+  const alignment = alignSpokenToArticlePrefix(article, transcript, 13);
+
+  assert.equal(alignment.totalWordCount, 21);
+  assert.equal(alignment.evaluatedUpToIndex, 13); // Sentence 2 was NOT penalized!
+  assert.equal(alignment.matchedCount, 12);
+  assert.equal(alignment.substitutedCount, 1);
+  assert.equal(alignment.missedCount, 0);
+  const subToken = alignment.tokens.find((t) => t.status === "substituted");
+  assert.equal(subToken?.expectedDisplay, "coastal");
+  assert.equal(subToken?.heardWord, "custom");
+});
+
+test("SQLite Read-Aloud CRUD saves, lists, retrieves, and cleans up audio on delete", () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ielts-ra-test-"));
+  process.env.SQLITE_DB_PATH = path.join(tempDir, "test.db");
+
+  const audioFile = path.join(tempDir, "clip.wav");
+  fs.writeFileSync(audioFile, "RIFFfake");
+
+  const alignment = alignSpokenToArticlePrefix(
+    "Clean water sustains urban ecosystems.",
+    "Clean water sustains urban ecosystems."
+  );
+
+  const { id } = createReadAloudAttempt({
+    title: "Water Sustainability",
+    sourceUrl: "https://example.com/water",
+    sourceDomain: "example.com",
+    articleText: "Clean water sustains urban ecosystems.",
+    paragraphs: ["Clean water sustains urban ecosystems."],
+    evaluatedWordCount: 5,
+    totalWordCount: 5,
+    transcriptText: "Clean water sustains urban ecosystems.",
+    audioPath: audioFile,
+    durationSeconds: 4,
+    wpm: 75,
+    accuracyPercent: 100,
+    overallScore: 92,
+    pronunciationBand: 8.0,
+    evaluationBasis: "audio_model",
+    modelName: "gpt-4o-audio-preview",
+    alignment,
+    evaluation: {
+      overallScore: 92,
+      estimatedPronunciationBand: 8.0,
+      intonationScore: 90,
+      stressAndRhythmScore: 91,
+      clarityAndArticulationScore: 94,
+      overview: "Clear articulation and natural pausing.",
+      intonationFeedback: {
+        summary: "Steady falling cadence.",
+        pausingAndChunking: "Clean clause chunking.",
+        pitchAndEmphasis: "Good stress on sustains.",
+        strengths: ["Crisp final consonants"],
+        weaknesses: [],
+      },
+      pronunciationIssues: [],
+      pacingNote: "Clear steady pace.",
+      practiceDrills: ["Clean water sustains urban ecosystems."],
+    },
+  });
+
+  const list = listReadAloudAttempts();
+  assert.equal(list.attempts.length, 1);
+  assert.equal(list.attempts[0].title, "Water Sustainability");
+
+  const detail = getReadAloudAttemptById(id);
+  assert.ok(detail);
+  assert.equal(detail.attempt.accuracyPercent, 100);
+  assert.equal(detail.attempt.evaluation.overallScore, 92);
+
+  assert.equal(deleteReadAloudAttemptById(id), true);
+  assert.equal(fs.existsSync(audioFile), false);
+  assert.equal(getReadAloudAttemptById(id), null);
 
   fs.rmSync(tempDir, { recursive: true, force: true });
 });

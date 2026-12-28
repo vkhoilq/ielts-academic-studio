@@ -386,7 +386,7 @@ export function FeedbackView({ detail }: { detail: SubmissionDetail }) {
           <button
             type="button"
             onClick={() => setActiveTab("annotated")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-semibold transition-colors ${
               activeTab === "annotated"
                 ? "bg-slate-900 text-white"
                 : "text-slate-600 hover:bg-slate-100"
@@ -398,7 +398,7 @@ export function FeedbackView({ detail }: { detail: SubmissionDetail }) {
           <button
             type="button"
             onClick={() => setActiveTab("rewrites")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-semibold transition-colors ${
               activeTab === "rewrites"
                 ? "bg-slate-900 text-white"
                 : "text-slate-600 hover:bg-slate-100"
@@ -410,7 +410,7 @@ export function FeedbackView({ detail }: { detail: SubmissionDetail }) {
           <button
             type="button"
             onClick={() => setActiveTab("action_plan")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-semibold transition-colors ${
               activeTab === "action_plan"
                 ? "bg-slate-900 text-white"
                 : "text-slate-600 hover:bg-slate-100"
@@ -422,7 +422,7 @@ export function FeedbackView({ detail }: { detail: SubmissionDetail }) {
           <button
             type="button"
             onClick={() => setActiveTab("prompt")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-semibold transition-colors ${
               activeTab === "prompt"
                 ? "bg-slate-900 text-white"
                 : "text-slate-600 hover:bg-slate-100"
@@ -462,7 +462,7 @@ export function FeedbackView({ detail }: { detail: SubmissionDetail }) {
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
               {/* Highlighted Essay */}
-              <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+              <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs">
                 <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2">
                   <h3 className="text-sm font-semibold text-slate-900">
                     Your Essay (click any highlight)
@@ -498,7 +498,7 @@ export function FeedbackView({ detail }: { detail: SubmissionDetail }) {
               </div>
 
               {/* Annotation Cards */}
-              <div className="lg:col-span-5 space-y-3 max-h-[720px] overflow-y-auto pr-1">
+              <div className="lg:col-span-5 space-y-3 lg:max-h-[720px] lg:overflow-y-auto lg:pr-1">
                 {orderedCards.length === 0 ? (
                   <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500 text-center">
                     No annotations in this category.

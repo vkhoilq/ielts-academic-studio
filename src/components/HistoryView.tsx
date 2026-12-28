@@ -7,6 +7,7 @@ import {
   BookOpen,
   Loader2,
   Mic,
+  Newspaper,
   PenLine,
   Search,
   Trash2,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { formatDuration } from "@/lib/ielts";
 import type {
+  ReadAloudAttemptSummary,
   ReadingAttemptSummary,
   ReadingMode,
   SpeakingMode,
@@ -23,14 +25,14 @@ import type {
 } from "@/lib/types";
 import { BandBadge, formatBand } from "./BandBadge";
 
-type SkillTab = "all" | "writing" | "speaking" | "reading";
+type SkillTab = "all" | "writing" | "speaking" | "read_aloud" | "reading";
 
 interface TrendPoint {
   id: string;
   band: number;
   createdAt: string;
   label: string;
-  kind: "writing" | "speaking" | "reading";
+  kind: "writing" | "speaking" | "read_aloud" | "reading";
 }
 
 function ScoreTrendChart({ points }: { points: TrendPoint[] }) {
@@ -93,7 +95,7 @@ function ScoreTrendChart({ points }: { points: TrendPoint[] }) {
         </div>
       </div>
       <div className="w-full overflow-x-auto">
-        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto min-w-[440px]">
+        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto min-w-[340px] sm:min-w-[440px]">
           {[4, 5, 6, 7, 8, 9].map((b) => {
             const y = yPos(b);
             return (
@@ -133,7 +135,7 @@ function ScoreTrendChart({ points }: { points: TrendPoint[] }) {
                 r={4.5}
                 fill="#ffffff"
                 stroke={
-                  p.kind === "speaking"
+                  p.kind === "speaking" || p.kind === "read_aloud"
                     ? "#059669"
                     : p.kind === "reading"
                       ? "#d97706"
@@ -173,6 +175,9 @@ export function HistoryView() {
   const [speakingItems, setSpeakingItems] = useState<SpeakingSessionSummary[]>(
     []
   );
+  const [readAloudItems, setReadAloudItems] = useState<
+    ReadAloudAttemptSummary[]
+  >([]);
   const [readingItems, setReadingItems] = useState<ReadingAttemptSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [writingFilter, setWritingFilter] = useState<TaskType | "all">("all");
@@ -199,9 +204,13 @@ export function HistoryView() {
         if (readingFilter !== "all") rParams.set("mode", readingFilter);
         if (search.trim()) rParams.set("search", search.trim());
 
-        const [wRes, sRes, rRes] = await Promise.all([
+        const raParams = new URLSearchParams();
+        if (search.trim()) raParams.set("search", search.trim());
+
+        const [wRes, sRes, raRes, rRes] = await Promise.all([
           fetch(`/api/submissions?${wParams.toString()}`),
           fetch(`/api/speaking/sessions?${sParams.toString()}`),
+          fetch(`/api/speaking/read-aloud/attempts?${raParams.toString()}`),
           fetch(`/api/reading/attempts?${rParams.toString()}`),
         ]);
         if (wRes.ok) {
@@ -211,6 +220,10 @@ export function HistoryView() {
         if (sRes.ok) {
           const sData = await sRes.json();
           setSpeakingItems(sData.sessions ?? []);
+        }
+        if (raRes.ok) {
+          const raData = await raRes.json();
+          setReadAloudItems(raData.attempts ?? []);
         }
         if (rRes.ok) {
           const rData = await rRes.json();
@@ -271,10 +284,31 @@ export function HistoryView() {
     }
   }
 
+  async function handleDeleteReadAloud(id: string) {
+    if (
+      !window.confirm(
+        "Delete this read-aloud recording and pronunciation review?"
+      )
+    )
+      return;
+    setDeletingKey(`ra-${id}`);
+    try {
+      const res = await fetch(`/api/speaking/read-aloud/attempts/${id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setReadAloudItems((prev) => prev.filter((item) => item.id !== id));
+      }
+    } finally {
+      setDeletingKey(null);
+    }
+  }
+
   const unifiedList = useMemo(() => {
     const entries: Array<
       | { kind: "writing"; createdAt: string; item: SubmissionSummary }
       | { kind: "speaking"; createdAt: string; item: SpeakingSessionSummary }
+      | { kind: "read_aloud"; createdAt: string; item: ReadAloudAttemptSummary }
       | { kind: "reading"; createdAt: string; item: ReadingAttemptSummary }
     > = [];
 
@@ -288,6 +322,11 @@ export function HistoryView() {
         entries.push({ kind: "speaking", createdAt: item.createdAt, item });
       }
     }
+    if (skillTab === "all" || skillTab === "read_aloud") {
+      for (const item of readAloudItems) {
+        entries.push({ kind: "read_aloud", createdAt: item.createdAt, item });
+      }
+    }
     if (skillTab === "all" || skillTab === "reading") {
       for (const item of readingItems) {
         entries.push({ kind: "reading", createdAt: item.createdAt, item });
@@ -299,7 +338,7 @@ export function HistoryView() {
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
     return entries;
-  }, [skillTab, writingItems, speakingItems, readingItems]);
+  }, [skillTab, writingItems, speakingItems, readAloudItems, readingItems]);
 
   const trendPoints = useMemo<TrendPoint[]>(() => {
     const pts: TrendPoint[] = [];
@@ -324,6 +363,14 @@ export function HistoryView() {
           label,
           kind: "speaking",
         });
+      } else if (entry.kind === "read_aloud") {
+        pts.push({
+          id: entry.item.id,
+          band: entry.item.pronunciationBand,
+          createdAt: entry.createdAt,
+          label,
+          kind: "read_aloud",
+        });
       } else if (entry.kind === "reading") {
         pts.push({
           id: entry.item.id,
@@ -342,6 +389,7 @@ export function HistoryView() {
     const scoredSpeaking = speakingItems
       .filter((s) => s.overallBand !== null)
       .map((s) => s.overallBand as number);
+    const scoredReadAloud = readAloudItems.map((ra) => ra.pronunciationBand);
     const scoredReading = readingItems.map((r) => r.estimatedBand);
 
     const activeScores =
@@ -349,9 +397,16 @@ export function HistoryView() {
         ? scoredWriting
         : skillTab === "speaking"
           ? scoredSpeaking
-          : skillTab === "reading"
-            ? scoredReading
-            : [...scoredWriting, ...scoredSpeaking, ...scoredReading];
+          : skillTab === "read_aloud"
+            ? scoredReadAloud
+            : skillTab === "reading"
+              ? scoredReading
+              : [
+                  ...scoredWriting,
+                  ...scoredSpeaking,
+                  ...scoredReadAloud,
+                  ...scoredReading,
+                ];
 
     const avg =
       activeScores.length > 0
@@ -375,7 +430,14 @@ export function HistoryView() {
       speakingAvg: formatAvg(scoredSpeaking),
       readingAvg: formatAvg(scoredReading),
     };
-  }, [skillTab, writingItems, speakingItems, readingItems, unifiedList.length]);
+  }, [
+    skillTab,
+    writingItems,
+    speakingItems,
+    readAloudItems,
+    readingItems,
+    unifiedList.length,
+  ]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-6">
@@ -453,12 +515,13 @@ export function HistoryView() {
       {/* Filter Bar */}
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl bg-slate-200/70 p-1">
+          <div className="grid grid-cols-2 sm:inline-flex gap-1 w-full sm:w-auto rounded-xl bg-slate-200/70 p-1">
             {(
               [
                 { id: "all", label: "All Skills" },
                 { id: "writing", label: "Writing" },
                 { id: "speaking", label: "Speaking" },
+                { id: "read_aloud", label: "Read Aloud" },
                 { id: "reading", label: "Reading" },
               ] as const
             ).map((tab) => (
@@ -466,7 +529,7 @@ export function HistoryView() {
                 key={tab.id}
                 type="button"
                 onClick={() => setSkillTab(tab.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition-colors ${
                   skillTab === tab.id
                     ? "bg-white text-slate-900 shadow-xs"
                     : "text-slate-600 hover:text-slate-900"
@@ -483,7 +546,7 @@ export function HistoryView() {
               onChange={(e) =>
                 setWritingFilter(e.target.value as TaskType | "all")
               }
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
+              className="w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
             >
               <option value="all">All Tasks</option>
               <option value="task2">Task 2 (Essays)</option>
@@ -497,7 +560,7 @@ export function HistoryView() {
               onChange={(e) =>
                 setSpeakingFilter(e.target.value as SpeakingMode | "all")
               }
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
+              className="w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
             >
               <option value="all">All Modes</option>
               <option value="full">Full Mock (1–3)</option>
@@ -513,7 +576,7 @@ export function HistoryView() {
               onChange={(e) =>
                 setReadingFilter(e.target.value as ReadingMode | "all")
               }
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
+              className="w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
             >
               <option value="all">All Modes</option>
               <option value="single">Single Passage</option>
@@ -723,6 +786,92 @@ export function HistoryView() {
                         disabled={deletingKey === `s-${item.id}`}
                         onClick={() => handleDeleteSpeaking(item.id)}
                         title="Delete speaking session"
+                        className="rounded-xl border border-slate-200 p-2 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            if (entry.kind === "read_aloud") {
+              const item = entry.item;
+              return (
+                <div
+                  key={`ra-${item.id}`}
+                  className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs hover:border-slate-300 transition-colors"
+                >
+                  <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                    <div className="space-y-2 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
+                          <Newspaper className="h-3 w-3" />
+                          Read Aloud
+                        </span>
+                        {item.sourceDomain ? (
+                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                            {item.sourceDomain}
+                          </span>
+                        ) : null}
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                            item.evaluationBasis === "audio_model"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {item.evaluationBasis === "audio_model"
+                            ? "Audio Graded"
+                            : "Transcript Graded"}
+                        </span>
+                        <span className="text-xs text-slate-400">
+                          {new Date(item.createdAt).toLocaleString()}
+                        </span>
+                      </div>
+
+                      <Link
+                        href={`/speaking/read-aloud/${item.id}`}
+                        className="block text-sm font-medium text-slate-900 hover:text-indigo-700 line-clamp-2"
+                      >
+                        {item.title}
+                      </Link>
+
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                        <span>
+                          Word match:{" "}
+                          <strong className="text-slate-700">
+                            {item.accuracyPercent}%
+                          </strong>
+                        </span>
+                        <span>·</span>
+                        <span>
+                          {item.evaluatedWordCount}/{item.totalWordCount} words
+                        </span>
+                        <span>·</span>
+                        <span>{item.wpm} WPM</span>
+                        <span>·</span>
+                        <span>{formatDuration(item.durationSeconds)}</span>
+                        <span>·</span>
+                        <span>Score: {item.overallScore}/100</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between md:justify-end gap-3 shrink-0">
+                      <BandBadge score={item.pronunciationBand} size="md" />
+                      <Link
+                        href={`/speaking/read-aloud/${item.id}`}
+                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Review
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </Link>
+                      <button
+                        type="button"
+                        disabled={deletingKey === `ra-${item.id}`}
+                        onClick={() => handleDeleteReadAloud(item.id)}
+                        title="Delete read-aloud attempt"
                         className="rounded-xl border border-slate-200 p-2 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
                       >
                         <Trash2 className="h-4 w-4" />

@@ -12,11 +12,13 @@ import {
   History,
   Highlighter,
   Mic,
+  Newspaper,
   PenLine,
   Sparkles,
   Volume2,
 } from "lucide-react";
 import type {
+  ReadAloudAttemptSummary,
   ReadingAttemptSummary,
   SpeakingSessionSummary,
   SubmissionSummary,
@@ -38,6 +40,9 @@ export function StudioHome() {
   const [speakingItems, setSpeakingItems] = useState<SpeakingSessionSummary[]>(
     []
   );
+  const [readAloudItems, setReadAloudItems] = useState<
+    ReadAloudAttemptSummary[]
+  >([]);
   const [readingItems, setReadingItems] = useState<ReadingAttemptSummary[]>([]);
   const [writingAvg, setWritingAvg] = useState<number | null>(null);
   const [speakingAvg, setSpeakingAvg] = useState<number | null>(null);
@@ -50,12 +55,15 @@ export function StudioHome() {
       fetch("/api/speaking/sessions?limit=5").then((r) =>
         r.ok ? r.json() : null
       ),
+      fetch("/api/speaking/read-aloud/attempts?limit=5").then((r) =>
+        r.ok ? r.json() : null
+      ),
       fetch("/api/reading/attempts?limit=5").then((r) =>
         r.ok ? r.json() : null
       ),
       fetch("/api/health").then((r) => (r.ok ? r.json() : null)),
     ])
-      .then(([wData, sData, rData, hData]) => {
+      .then(([wData, sData, raData, rData, hData]) => {
         if (wData) {
           setWritingItems(wData.submissions ?? []);
           setWritingAvg(wData.stats?.averageBand ?? null);
@@ -63,6 +71,9 @@ export function StudioHome() {
         if (sData) {
           setSpeakingItems(sData.sessions ?? []);
           setSpeakingAvg(sData.stats?.averageBand ?? null);
+        }
+        if (raData) {
+          setReadAloudItems(raData.attempts ?? []);
         }
         if (rData) {
           setReadingItems(rData.attempts ?? []);
@@ -108,6 +119,18 @@ export function StudioHome() {
       });
     }
 
+    for (const ra of readAloudItems) {
+      items.push({
+        key: `ra-${ra.id}`,
+        kind: "speaking",
+        title: ra.title,
+        meta: `Read-Aloud · ${ra.accuracyPercent}% match · ${ra.wpm} WPM`,
+        band: ra.pronunciationBand,
+        href: `/speaking/read-aloud/${ra.id}`,
+        createdAt: ra.createdAt,
+      });
+    }
+
     for (const r of readingItems) {
       items.push({
         key: `r-${r.id}`,
@@ -125,7 +148,7 @@ export function StudioHome() {
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
     return items.slice(0, 6);
-  }, [writingItems, speakingItems, readingItems]);
+  }, [writingItems, speakingItems, readAloudItems, readingItems]);
 
   const llm = health?.llm;
 
@@ -279,6 +302,13 @@ export function StudioHome() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               Part 2 Cue Card
+            </Link>
+            <Link
+              href="/speaking/read-aloud"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+            >
+              <Newspaper className="h-3.5 w-3.5" />
+              News Read-Aloud
             </Link>
           </div>
         </div>

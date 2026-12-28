@@ -52,6 +52,9 @@ function buildReadingMarkdown(detail: ReadingAttemptDetail): string {
 export function ReadingReviewView({ detail }: { detail: ReadingAttemptDetail }) {
   const { attempt, test, attempts } = detail;
   const [activePassageNum, setActivePassageNum] = useState<number>(1);
+  const [mobilePane, setMobilePane] = useState<"questions" | "passage">(
+    "questions"
+  );
   const [filter, setFilter] = useState<ResultFilter>("all");
   const [selectedQuestionNum, setSelectedQuestionNum] = useState<number | null>(
     attempt.results[0]?.questionNumber ?? null
@@ -84,20 +87,18 @@ export function ReadingReviewView({ detail }: { detail: ReadingAttemptDetail }) 
 
   function locateEvidence(result: ReadingGradedResult) {
     setSelectedQuestionNum(result.questionNumber);
+    if (result.evidenceParagraph || result.evidenceQuote.trim()) {
+      setMobilePane("passage");
+    }
     if (result.passageNumber !== activePassageNum) {
       setActivePassageNum(result.passageNumber);
-      setTimeout(() => {
-        evidenceRefs.current[`q-${result.questionNumber}`]?.scrollIntoView({
-          behavior: "smooth",
-          block: "center",
-        });
-      }, 60);
-    } else {
+    }
+    setTimeout(() => {
       evidenceRefs.current[`q-${result.questionNumber}`]?.scrollIntoView({
         behavior: "smooth",
         block: "center",
       });
-    }
+    }, 60);
   }
 
   function handleExportMarkdown() {
@@ -254,10 +255,40 @@ export function ReadingReviewView({ detail }: { detail: ReadingAttemptDetail }) 
         </div>
       </section>
 
+      {/* Mobile Questions / Passage Switcher */}
+      <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-200/80 p-1 lg:hidden sticky top-[98px] z-20 backdrop-blur">
+        <button
+          type="button"
+          onClick={() => setMobilePane("questions")}
+          className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+            mobilePane === "questions"
+              ? "bg-white text-slate-900 shadow-xs"
+              : "text-slate-600"
+          }`}
+        >
+          Answers ({attempt.rawScore}/{attempt.totalQuestions})
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePane("passage")}
+          className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+            mobilePane === "passage"
+              ? "bg-white text-slate-900 shadow-xs"
+              : "text-slate-600"
+          }`}
+        >
+          Passage {activePassage.passageNumber} Evidence
+        </button>
+      </div>
+
       {/* Split Evidence Review */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left: Passage with Evidence Highlight */}
-        <div className="lg:col-span-6 rounded-2xl border border-slate-200 bg-white shadow-xs flex flex-col max-h-[75vh]">
+        <div
+          className={`${
+            mobilePane === "passage" ? "flex" : "hidden lg:flex"
+          } lg:col-span-6 rounded-2xl border border-slate-200 bg-white shadow-xs flex-col lg:max-h-[75vh]`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {test.passages.map((p) => (
@@ -390,7 +421,11 @@ export function ReadingReviewView({ detail }: { detail: ReadingAttemptDetail }) 
         </div>
 
         {/* Right: Question-by-Question Answer Key & Explanations */}
-        <div className="lg:col-span-6 space-y-3 max-h-[75vh] flex flex-col">
+        <div
+          className={`${
+            mobilePane === "questions" ? "flex" : "hidden lg:flex"
+          } lg:col-span-6 space-y-3 lg:max-h-[75vh] flex-col`}
+        >
           <div className="flex flex-wrap items-center gap-2">
             {(
               [

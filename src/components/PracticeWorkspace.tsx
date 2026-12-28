@@ -277,15 +277,15 @@ export function PracticeWorkspace() {
       {/* Control Bar */}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
+            <div className="grid grid-cols-2 sm:inline-flex gap-1 rounded-xl bg-slate-100 p-1 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => {
                   setTaskType("task2");
                   setQuestionType("");
                 }}
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`rounded-lg px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors text-center ${
                   taskType === "task2"
                     ? "bg-white text-slate-900 shadow-xs"
                     : "text-slate-600 hover:text-slate-900"
@@ -299,7 +299,7 @@ export function PracticeWorkspace() {
                   setTaskType("task1");
                   setQuestionType("");
                 }}
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`rounded-lg px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors text-center ${
                   taskType === "task1"
                     ? "bg-white text-slate-900 shadow-xs"
                     : "text-slate-600 hover:text-slate-900"
@@ -309,33 +309,35 @@ export function PracticeWorkspace() {
               </button>
             </div>
 
-            <select
-              value={questionType}
-              onChange={(e) => setQuestionType(e.target.value)}
-              aria-label="Question type"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
-            >
-              <option value="">Any format</option>
-              {availableQuestionTypes.map((qt) => (
-                <option key={qt} value={qt}>
-                  {qt}
-                </option>
-              ))}
-            </select>
+            <div className="grid grid-cols-1 sm:flex gap-2 w-full sm:w-auto">
+              <select
+                value={questionType}
+                onChange={(e) => setQuestionType(e.target.value)}
+                aria-label="Question type"
+                className="w-full sm:w-auto rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="">Any format</option>
+                {availableQuestionTypes.map((qt) => (
+                  <option key={qt} value={qt}>
+                    {qt}
+                  </option>
+                ))}
+              </select>
 
-            <select
-              value={theme}
-              onChange={(e) => setTheme(e.target.value)}
-              aria-label="Topic theme"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
-            >
-              <option value="">Any theme</option>
-              {ACADEMIC_THEMES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
+              <select
+                value={theme}
+                onChange={(e) => setTheme(e.target.value)}
+                aria-label="Topic theme"
+                className="w-full sm:w-auto rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="">Any theme</option>
+                {ACADEMIC_THEMES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -623,7 +625,7 @@ export function PracticeWorkspace() {
                   ? "Write your Academic Task 1 report here...\n\nTip: Include a brief paraphrase of the prompt, a clear Overview paragraph of key trends/comparisons, and 2 body paragraphs with specific data."
                   : "Write your Academic Task 2 essay here...\n\nTip: Aim for a clear thesis in the introduction, 2 well-developed body paragraphs with specific reasoning/examples, and a concise conclusion."
               }
-              className="min-h-[440px] w-full flex-1 resize-y bg-white p-5 text-[15px] leading-7 text-slate-900 placeholder:text-slate-400 focus:outline-none disabled:bg-slate-50"
+              className="min-h-[280px] sm:min-h-[440px] w-full flex-1 resize-y bg-white p-4 sm:p-5 text-[15px] leading-7 text-slate-900 placeholder:text-slate-400 focus:outline-none disabled:bg-slate-50"
             />
 
             {/* Footer Submit Bar */}
@@ -639,7 +641,7 @@ export function PracticeWorkspace() {
                 type="button"
                 disabled={submitting || wordCount < 10}
                 onClick={handleSubmitEssay}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50 transition-colors"
+                className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50 transition-colors"
               >
                 {submitting ? (
                   <>

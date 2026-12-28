@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
@@ -10,6 +11,7 @@ import {
   EyeOff,
   Loader2,
   Mic,
+  Newspaper,
   Send,
   Sparkles,
   Volume2,
@@ -381,8 +383,8 @@ export function SpeakingWorkspace() {
       {/* Control Bar */}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
+            <div className="grid grid-cols-2 sm:inline-flex gap-1 rounded-xl bg-slate-100 p-1 w-full sm:w-auto">
               {(
                 [
                   { id: "full", label: "Full Mock (1–3)" },
@@ -395,7 +397,7 @@ export function SpeakingWorkspace() {
                   key={m.id}
                   type="button"
                   onClick={() => setMode(m.id)}
-                  className={`rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors ${
+                  className={`rounded-lg px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors text-center ${
                     mode === m.id
                       ? "bg-white text-slate-900 shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
@@ -410,7 +412,7 @@ export function SpeakingWorkspace() {
               value={theme}
               onChange={(e) => setTheme(e.target.value)}
               aria-label="Speaking theme"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
+              className="w-full sm:w-auto rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
             >
               <option value="">Any theme</option>
               {SPEAKING_THEMES.map((t) => (
@@ -422,6 +424,14 @@ export function SpeakingWorkspace() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/speaking/read-aloud"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition-colors"
+            >
+              <Newspaper className="h-3.5 w-3.5" />
+              News Read-Aloud
+            </Link>
+
             <button
               type="button"
               onClick={() => {
@@ -516,6 +526,13 @@ export function SpeakingWorkspace() {
               >
                 Practice Part 2 Cue Card
               </button>
+              <Link
+                href="/speaking/read-aloud"
+                className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-5 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100"
+              >
+                <Newspaper className="h-4 w-4" />
+                News Read-Aloud (Karaoke)
+              </Link>
             </div>
           </div>
         </div>

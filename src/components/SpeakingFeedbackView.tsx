@@ -536,7 +536,7 @@ export function SpeakingFeedbackView({
           <button
             type="button"
             onClick={() => setActiveTab("transcript")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-semibold transition-colors ${
               activeTab === "transcript"
                 ? "bg-slate-900 text-white"
                 : "text-slate-600 hover:bg-slate-100"
@@ -551,7 +551,7 @@ export function SpeakingFeedbackView({
               <button
                 type="button"
                 onClick={() => setActiveTab("upgrades")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-semibold transition-colors ${
                   activeTab === "upgrades"
                     ? "bg-slate-900 text-white"
                     : "text-slate-600 hover:bg-slate-100"
@@ -563,7 +563,7 @@ export function SpeakingFeedbackView({
               <button
                 type="button"
                 onClick={() => setActiveTab("action_plan")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-semibold transition-colors ${
                   activeTab === "action_plan"
                     ? "bg-slate-900 text-white"
                     : "text-slate-600 hover:bg-slate-100"
@@ -705,7 +705,7 @@ export function SpeakingFeedbackView({
 
               {/* Annotation Cards */}
               {evaluation ? (
-                <div className="lg:col-span-5 space-y-3 max-h-[820px] overflow-y-auto pr-1">
+                <div className="lg:col-span-5 space-y-3 lg:max-h-[820px] lg:overflow-y-auto lg:pr-1">
                   {orderedCards.length === 0 ? (
                     <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500 text-center">
                       No annotations in this category.
